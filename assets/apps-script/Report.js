@@ -75,11 +75,24 @@ var R_METRICS = [
   { k: 'tot_revenue_usd', l: 'Total Purchase Revenue', u: 'usd', g: 'tot', web: 1, d: function (m) { return r_sum_(m.ga_revenue_usd, m.adj_revenue_usd); } },
   { k: 'coh_purchases', l: 'Cohort Purchase', u: 'int', g: 'tot', web: 1, d: function (m) { return r_sum_(m.ga_purchases, m.adj_c_purchases); } },
   { k: 'coh_revenue_usd', l: 'Cohort Revenue', u: 'usd', g: 'tot', web: 1, d: function (m) { return r_sum_(m.ga_revenue_usd, m.adj_c_revenue_usd); } },
-  { k: 'tot_installs', l: 'Total Installs', u: 'int', g: 'tot', web: 1, d: function (m) { return m.adj_installs || 0; } }
+  { k: 'tot_installs', l: 'Total Installs', u: 'int', g: 'tot', web: 1, d: function (m) { return m.adj_installs || 0; } },
+  // Google Search gösterim payı (sadece Search kampanyaları, Google arama ağı). Oranlar toplanabilir sis_* tahminlerinden.
+  { k: 'search_is', l: 'Search Impr. Share', u: 'pct', g: 'sis', d: function (m) { return q_div_(m.sis_impr, m.sis_elig); } },
+  { k: 'search_lost_is_budget', l: 'Search Lost IS (Budget)', u: 'pct', g: 'sis', d: function (m) { return q_div_(m.sis_lost_budget, m.sis_elig); } },
+  { k: 'search_lost_is_rank', l: 'Search Lost IS (Rank)', u: 'pct', g: 'sis', d: function (m) { return q_div_(m.sis_lost_rank, m.sis_elig); } },
+  { k: 'search_top_is', l: 'Search Top IS', u: 'pct', g: 'sis', d: function (m) { return q_div_(m.sis_top, m.sis_elig); } },
+  { k: 'search_abs_top_is', l: 'Search Abs. Top IS', u: 'pct', g: 'sis', d: function (m) { return q_div_(m.sis_abs_top, m.sis_elig); } },
+  { k: 'sis_impr', l: 'Search Impr. (IS)', u: 'num', g: 'sis', raw: 1 },
+  { k: 'sis_elig', l: 'Search Eligible Impr.', u: 'num', g: 'sis', raw: 1 },
+  { k: 'sis_lost_budget', l: 'Search Lost Impr. (Budget)', u: 'num', g: 'sis', raw: 1 },
+  { k: 'sis_lost_rank', l: 'Search Lost Impr. (Rank)', u: 'num', g: 'sis', raw: 1 },
+  { k: 'sis_top', l: 'Search Top Impr.', u: 'num', g: 'sis', raw: 1 },
+  { k: 'sis_abs_top', l: 'Search Abs. Top Impr.', u: 'num', g: 'sis', raw: 1 }
 ];
 var R_SUMS = ['spend_usd', 'spend', 'clicks', 'impressions', 'installs',
   'ga_sessions', 'ga_purchases', 'ga_revenue_usd', 'adj_sessions', 'adj_purchases', 'adj_revenue_usd', 'adj_installs',
-  'adj_c_purchases', 'adj_c_revenue_usd'];
+  'adj_c_purchases', 'adj_c_revenue_usd',
+  'sis_impr', 'sis_elig', 'sis_lost_budget', 'sis_lost_rank', 'sis_top', 'sis_abs_top'];
 
 /**
  * Kampanya adı eşleştirme anahtarı: URL-decode, sondaki "(123456)" ID'si atılır, sadece harf+rakam kalır.
@@ -337,7 +350,7 @@ function r_build_(agg, groupFields, grain, metrics) {
   var cols = [];
   if (grain && grain !== 'none') cols.push({ k: 'period', l: grain === 'week' ? 'Hafta (Pzt)' : 'Dönem', t: 'text' });
   groupFields.forEach(function (fld) { cols.push({ k: fld, l: FIELD_LABELS[fld] || fld, t: 'text' }); });
-  metrics.forEach(function (m) { cols.push({ k: m.k, l: m.l, t: m.u, g: m.g, orig: !!m.orig, d: !!m.d }); });
+  metrics.forEach(function (m) { cols.push({ k: m.k, l: m.l, t: m.u, g: m.g, orig: !!m.orig, d: !!m.d, raw: !!m.raw }); });
   var withCur = metrics.some(function (m) { return m.orig; });
   if (withCur) cols.push({ k: '_cur', l: 'currency', t: 'hidden' });
 

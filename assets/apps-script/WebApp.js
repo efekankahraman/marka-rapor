@@ -90,7 +90,7 @@ function apiBootstrap(_a, gk) { GK_ = gk || '';
       accounts: accounts,
       platforms: platforms,
       countries: countries,
-      ads: { levels: Object.keys(R_LEVELS), metrics: R_METRICS.map(function (m) { return { k: m.k, l: m.l, u: m.u, g: m.g, orig: !!m.orig, web: !!m.web }; }) },
+      ads: { levels: Object.keys(R_LEVELS), metrics: R_METRICS.filter(function (m) { return !m.raw; }).map(function (m) { return { k: m.k, l: m.l, u: m.u, g: m.g, orig: !!m.orig, web: !!m.web }; }) },
       viewer: who_(), guest: !!GUEST_,
       appName: APP_NAME,
       curSym: REPORT_SYM, cur: REPORT_CUR,

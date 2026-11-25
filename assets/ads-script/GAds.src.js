@@ -21,7 +21,10 @@ var MIN_SECONDS_FOR_MONTH = 600;      // yeni bir ayı başlatmak için gereken 
 var MIN_SECONDS_PER_ACCOUNT = 150;
 
 var GADS_CAMP_HEADER = ['date', 'account_id', 'account_name', 'currency', 'campaign_id', 'campaign_name', 'channel_type',
-  'impressions', 'clicks', 'cost', 'conversions', 'conv_value', 'all_conversions', 'all_conv_value'];
+  'impressions', 'clicks', 'cost', 'conversions', 'conv_value', 'all_conversions', 'all_conv_value',
+  'sis_impr', 'sis_elig', 'sis_lost_budget', 'sis_lost_rank', 'sis_top', 'sis_abs_top'];
+// sis_*: Search kampanyalarında Google arama gösterim payı, TOPLANABİLİR hale getirilmiş tahmini gösterim sayıları
+//   sis_elig = gösterim / gösterim payı (uygun gösterim), diğerleri = sis_elig × ilgili pay. Rapor oranı sis_x / sis_elig ile hesaplar.
 var GADS_AD_HEADER = ['date', 'account_id', 'account_name', 'currency', 'campaign_id', 'campaign_name', 'channel_type',
   'adgroup_id', 'adgroup_name', 'ad_id', 'ad_name', 'ad_type',
   'impressions', 'clicks', 'cost', 'conversions', 'conv_value', 'all_conversions', 'all_conv_value'];
@@ -99,6 +102,20 @@ function main() {
       sh_log_(ss, 'gads', 'INFO', 'Backfill tamamlandı.');
     }
   }
+  // 2b) Search gösterim payı geçmişi — kampanya dosyası bu kolonlar eklenmeden önce dolduysa ay ay geriye yeniden çek
+  if (sh_getState_(ss, STATE_PREFIX + 'BACKFILL_DONE') === 'yes' && sh_getState_(ss, STATE_PREFIX + 'SIS_DONE') !== 'yes') {
+    var sc = sh_getState_(ss, STATE_PREFIX + 'SIS_CURSOR') || today.slice(0, 7);
+    while (sc >= start.slice(0, 7)) {
+      if (remaining_() < 300) break;
+      var sF = sc + '-01', sT = sh_monthEnd_(sF);
+      if (sT > today) sT = today;
+      if (sF < start) sF = start;
+      if (!processCampOnly_(ss, accessible, sF, sT)) break;
+      sc = sh_addDays_(sc + '-01', -1).slice(0, 7);
+      sh_setState_(ss, STATE_PREFIX + 'SIS_CURSOR', sc);
+    }
+    if (sc < start.slice(0, 7)) { sh_setState_(ss, STATE_PREFIX + 'SIS_DONE', 'yes'); sh_log_(ss, 'gads', 'INFO', 'Search gösterim payı geçmişi tamamlandı.'); }
+  }
   // 3) Varlık (PMax görsel / video, Search görsel uzantıları, metinler) backfill — ay ay geriye
   if (sh_getState_(ss, STATE_PREFIX + 'BACKFILL_DONE') === 'yes' && sh_getState_(ss, STATE_PREFIX + 'ASSET2_DONE') !== 'yes') {
     var ac = sh_getState_(ss, STATE_PREFIX + 'ASSET2_CURSOR') || today.slice(0, 7);
@@ -150,6 +167,23 @@ function processRange_(ss, accounts, from, to, quiet) {
   return !cut;
 }
 
+/** Sadece kampanya dosyası (gösterim payı geçmişi için). */
+function processCampOnly_(ss, accounts, from, to) {
+  var camp = [], done = [], cut = false;
+  for (var i = 0; i < accounts.length; i++) {
+    if (remaining_() < 60) { cut = true; break; }
+    AdsManagerApp.select(accounts[i]);
+    var id = accounts[i].getCustomerId();
+    try { var c = queryCampaigns_(id, from, to); for (var j = 0; j < c.length; j++) camp.push(c[j]); done.push(id); }
+    catch (e) { sh_log_(ss, 'gads', 'ERROR', 'SIS ' + id + ' ' + from + '→' + to + ': ' + e); }
+  }
+  if (done.length) {
+    st_upsert_(ss, 'gads_campaign' + DATASET_SUFFIX, GADS_CAMP_HEADER, camp, { accounts: done, from: from, to: to }, GADS_TEXT);
+    sh_log_(ss, 'gads', 'INFO', 'SIS ' + from + '→' + to + ': ' + done.length + ' hesap, ' + camp.length + ' kampanya satırı');
+  }
+  return !cut;
+}
+
 function n_(v) { return v == null ? 0 : +v || 0; }
 
 function base_(r, id) {
@@ -165,8 +199,25 @@ function mets_(r) {
 function queryCampaigns_(id, from, to) {
   var q = 'SELECT segments.date, customer.descriptive_name, customer.currency_code, campaign.id, campaign.name, campaign.advertising_channel_type, ' +
     METRIC_FIELDS + ' FROM campaign WHERE segments.date BETWEEN "' + from + '" AND "' + to + '"';
-  var out = [], rows = AdsApp.search(q);
-  while (rows.hasNext()) { var r = rows.next(); out.push(base_(r, id).concat(mets_(r))); }
+  var out = [], rows = AdsApp.search(q), byK = {};
+  while (rows.hasNext()) { var r = rows.next(); var row = base_(r, id).concat(mets_(r), [0, 0, 0, 0, 0, 0]); out.push(row); byK[row[0] + '|' + row[4]] = row; }
+  // Search: Google arama ağı gösterim payı (ortak ağlar hariç)
+  try {
+    var q2 = 'SELECT segments.date, segments.ad_network_type, campaign.id, metrics.impressions, metrics.search_impression_share, ' +
+      'metrics.search_budget_lost_impression_share, metrics.search_rank_lost_impression_share, metrics.search_top_impression_share, ' +
+      'metrics.search_absolute_top_impression_share FROM campaign WHERE campaign.advertising_channel_type = "SEARCH" AND segments.ad_network_type = "SEARCH" ' +
+      'AND metrics.impressions > 0 AND segments.date BETWEEN "' + from + '" AND "' + to + '"';
+    var it = AdsApp.search(q2);
+    while (it.hasNext()) {
+      var x = it.next(), m = x.metrics || {}, t = byK[x.segments.date + '|' + String(x.campaign.id)];
+      var imp = n_(m.impressions), is = n_(m.searchImpressionShare);
+      if (!t || !imp || !is) continue;
+      var el = imp / is, b = t.length - 6, r1 = function (v) { return Math.round(v * 10) / 10; };
+      t[b] = imp; t[b + 1] = r1(el);
+      t[b + 2] = r1(el * n_(m.searchBudgetLostImpressionShare)); t[b + 3] = r1(el * n_(m.searchRankLostImpressionShare));
+      t[b + 4] = r1(el * n_(m.searchTopImpressionShare)); t[b + 5] = r1(el * n_(m.searchAbsoluteTopImpressionShare));
+    }
+  } catch (e) { Logger.log('Gösterim payı sorgusu atlandı: ' + e); }
   return out;
 }
 

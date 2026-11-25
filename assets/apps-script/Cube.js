@@ -13,9 +13,11 @@ var QCACHE_TTL = 6 * 3600;       // sn
 
 // Küp satırı: [date, campIdx, spend, spend_usd, clicks, impressions, installs,
 //              ga_sessions, ga_purchases, ga_revenue_usd, adj_sessions, adj_purchases, adj_revenue_usd, adj_installs,
-//              adj_c_purchases, adj_c_revenue_usd]   (Adjust 0W cohort)
+//              adj_c_purchases, adj_c_revenue_usd,   (Adjust 0W cohort)
+//              sis_impr, sis_elig, sis_lost_budget, sis_lost_rank, sis_top, sis_abs_top]   (Google Search gösterim payı, toplanabilir)
 var CUBE_SUM_KEYS = ['spend', 'spend_usd', 'clicks', 'impressions', 'installs',
-  'ga_sessions', 'ga_purchases', 'ga_revenue_usd', 'adj_sessions', 'adj_purchases', 'adj_revenue_usd', 'adj_installs', 'adj_c_purchases', 'adj_c_revenue_usd'];
+  'ga_sessions', 'ga_purchases', 'ga_revenue_usd', 'adj_sessions', 'adj_purchases', 'adj_revenue_usd', 'adj_installs', 'adj_c_purchases', 'adj_c_revenue_usd',
+  'sis_impr', 'sis_elig', 'sis_lost_budget', 'sis_lost_rank', 'sis_top', 'sis_abs_top'];
 
 /* Organik / Direct: reklam dışı trafik mecra kırılımında ayrı bir "mecra" olarak gösterilir.
    Web = GA4 (ga4_web) organik kanalları, App = Adjust'ta kampanyası olmayan (Organic) trafik. Harcaması yoktur. */
@@ -48,7 +50,7 @@ function cube_build_(ss) {
   function row(date, ci) {
     var k = date + '|' + ci;
     var r = rows[k];
-    if (!r) { r = rows[k] = [date, ci, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; nRows++; }
+    if (!r) { r = rows[k] = [date, ci, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; nRows++; }
     return r;
   }
   // 1) platform
@@ -59,6 +61,10 @@ function cube_build_(ss) {
     rr[2] += cost; rr[3] += rate ? cost / rate : 0;
     rr[4] += +r[ix.clicks] || 0; rr[5] += +r[ix.impressions] || 0;
     if (ch === 'MULTI_CHANNEL' && !/engagement/i.test(name)) rr[6] += +r[ix.conversions] || 0;
+    if (ix.sis_elig != null && +r[ix.sis_elig]) {
+      rr[16] += +r[ix.sis_impr] || 0; rr[17] += +r[ix.sis_elig] || 0; rr[18] += +r[ix.sis_lost_budget] || 0;
+      rr[19] += +r[ix.sis_lost_rank] || 0; rr[20] += +r[ix.sis_top] || 0; rr[21] += +r[ix.sis_abs_top] || 0;
+    }
   };
   q_readShards_(ss, 'gads_campaign', from, to, gRead);
   q_readShards_(ss, 'gads_campaign_2', from, to, gRead);
@@ -295,7 +301,8 @@ function q_reportCube_(ss, p, cube) {
       campaign_name: d.campaign_name, campaign_id: d.campaign_id, currency: d.currency,
       spend: r[2], spend_usd: r[3], clicks: r[4], impressions: r[5], installs: r[6],
       ga_sessions: r[7], ga_purchases: r[8], ga_revenue_usd: r[9],
-      adj_sessions: r[10], adj_purchases: r[11], adj_revenue_usd: r[12], adj_installs: r[13], adj_c_purchases: r[14] || 0, adj_c_revenue_usd: r[15] || 0
+      adj_sessions: r[10], adj_purchases: r[11], adj_revenue_usd: r[12], adj_installs: r[13], adj_c_purchases: r[14] || 0, adj_c_revenue_usd: r[15] || 0,
+      sis_impr: r[16] || 0, sis_elig: r[17] || 0, sis_lost_budget: r[18] || 0, sis_lost_rank: r[19] || 0, sis_top: r[20] || 0, sis_abs_top: r[21] || 0
     });
   }
   var out = r_build_(agg, groupFields, p.grain, metrics);
