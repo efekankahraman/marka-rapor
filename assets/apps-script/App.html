@@ -100,18 +100,20 @@
     tab: 'ads', from: '', to: '',
     f: { platforms: [], countries: [], accounts: [], kinds: ['ecom'], campInc: { terms: [], mode: 'or' }, campExc: { terms: [], mode: 'or' } },
     ads: { level: 'country', grain: 'none', drill: [], pick: null, mf: [], view: null, res: null, sort: null, page: 0, ids: false, sel: {}, lastSel: null,
-      groups: { ga4: false, adj: false, sis: false } },
+      groups: { ga4: false, adj: false } },
     trend: { grain: 'week', metrics: ['spend_usd'], brk: 'none', mode: 'multi', res: null }
   };
   var LEVEL_ORDER = ['total', 'country', 'platform', 'account', 'campaign', 'adgroup', 'ad'];
   var LEVEL_LABELS = { total: 'Toplam', kgroup: 'Kampanya grubu', country: 'Ülke', platform: 'Mecra', account: 'Hesap', campaign: 'Kampanya', adgroup: 'Ad group / Ad set', ad: 'Ad' };
   var GRAINS = [['none', 'Dönemsiz'], ['day', 'Günlük'], ['week', 'Haftalık'], ['month', 'Aylık']];
-  var GROUPS = [['ga4', 'GA4 Web'], ['adj', 'Adjust'], ['sis', 'Search IS']];
+  var GROUPS = [['ga4', 'GA4 Web'], ['adj', 'Adjust']];
   // Varsayılan kolon sırası (Görünüm ile kişi başına değiştirilebilir)
   var DEFAULT_COLS = ['spend_usd', 'roas', 'margin', 'cohort_roas', 'cpi', 'cps', 'tot_purchases', 'tot_revenue_usd',
-    'coh_purchases', 'coh_revenue_usd', 'tot_installs', 'cpc', 'ctr', 'tot_sessions', 'clicks', 'impressions'];
-  var GROUP_COLS = { ga4: ['ga_sessions', 'ga_purchases', 'ga_revenue_usd'], adj: ['adj_sessions', 'adj_purchases', 'adj_revenue_usd', 'adj_installs', 'adj_c_purchases', 'adj_c_revenue_usd'],
-    sis: ['search_is', 'search_lost_is_budget', 'search_lost_is_rank', 'search_top_is', 'search_abs_top_is'] };
+    'coh_purchases', 'coh_revenue_usd', 'tot_installs', 'cpc', 'ctr', 'tot_sessions', 'clicks', 'impressions',
+    'search_is', 'search_lost_is_budget', 'search_lost_is_rank', 'search_top_is', 'search_abs_top_is'];
+  // Google Search gösterim payı: sadece verisi olan satırlarda dolu; sonuçta hiç verisi yoksa kolon gizlenir
+  var SIS_COLS = ['search_is', 'search_lost_is_budget', 'search_lost_is_rank', 'search_top_is', 'search_abs_top_is'];
+  var GROUP_COLS = { ga4: ['ga_sessions', 'ga_purchases', 'ga_revenue_usd'], adj: ['adj_sessions', 'adj_purchases', 'adj_revenue_usd', 'adj_installs', 'adj_c_purchases', 'adj_c_revenue_usd'] };
   var TOT_SHORT = { tot_sessions: 'Sessions', tot_purchases: 'Purchase', tot_revenue_usd: 'Revenue', tot_installs: 'Installs' };
   var DIM_ALL = [['platform', 'Mecra'], ['country', 'Ülke'], ['tip', 'Tip'], ['account_name', 'Hesap'], ['account_id', 'Hesap ID'], ['campaign_name', 'Kampanya'], ['campaign_id', 'Kampanya ID'],
     ['adgroup_name', 'Ad group / Ad set'], ['adgroup_id', 'Ad group ID'], ['ad_name', 'Ad'], ['ad_id', 'Ad ID'], ['ad_type', 'Ad tipi']];
@@ -615,7 +617,8 @@
     var list = res.columns.map(function (c, i) { return { c: c, i: i }; }).filter(function (x) {
       if (x.c.t === 'hidden' || x.c.raw) return false;
       if (opt.hideIds && /_id$/.test(x.c.k)) return false;
-      if (opt.groups && (x.c.g === 'ga4' || x.c.g === 'adj' || x.c.g === 'sis') && !opt.groups[x.c.g] && (x.c.g !== 'sis' || (opt.order || []).indexOf(x.c.k) < 0)) return false;
+      if (opt.groups && (x.c.g === 'ga4' || x.c.g === 'adj') && !opt.groups[x.c.g]) return false;
+      if (x.c.g === 'sis' && !(res.rows || []).some(function (r) { return r[x.i] != null; })) return false;
       return true;
     });
     if (!opt.order) return list;
@@ -626,9 +629,9 @@
   /** Görünür metrik sırası: görünümün kolonları + açık olan GA4/Adjust grupları (CPC'den önce). */
   function effCols() {
     var c = VIEW.cols.slice();
-    ['ga4', 'adj', 'sis'].forEach(function (g) {
+    ['ga4', 'adj'].forEach(function (g) {
       if (!S.ads.groups[g]) return;
-      var at = g === 'sis' ? c.length : c.indexOf('cpc'); if (at < 0) at = c.length;
+      var at = c.indexOf('cpc'); if (at < 0) at = c.length;
       GROUP_COLS[g].forEach(function (k) { if (c.indexOf(k) < 0) c.splice(at++, 0, k); });
     });
     return c;
@@ -709,6 +712,7 @@
             return '<td class="t' + (/_id$/.test(cx.c.k) ? ' id' : '') + '">' + esc(txt) + '</td>';
           }
           if (cx.c.orig && curIdx >= 0) return '<td>' + fmtCur(v, r[curIdx]) + '</td>';
+          if (cx.c.g === 'sis' && v == null) return '<td></td>';
           return '<td' + (cx.c.g === 'tot' ? ' class="g-tot"' : '') + '>' + fmt(v, cx.c.t) + (cr ? cmpCell(v, cr[cx.i], cx.c) : '') + '</td>';
         }).join('') + '</tr>';
     });
@@ -963,11 +967,12 @@
   }
   /* ================= GÖRÜNÜM (kolonlar, boyutlar, özel metrikler; kişi başına kaydedilir) ================= */
   function viewClone(v) { return JSON.parse(JSON.stringify(v)); }
-  function viewSnapshot() { return { cols: VIEW.cols.slice(), dims: viewClone(VIEW.dims), custom: viewClone(VIEW.custom), kpis: viewClone(VIEW.kpis || {}), charts: viewClone(VIEW.charts || {}), kcustom: viewClone(VIEW.kcustom || {}), groups: { ga4: !!S.ads.groups.ga4, adj: !!S.ads.groups.adj, sis: !!S.ads.groups.sis } }; }
+  function viewSnapshot() { return { cols: VIEW.cols.slice(), dims: viewClone(VIEW.dims), custom: viewClone(VIEW.custom), kpis: viewClone(VIEW.kpis || {}), charts: viewClone(VIEW.charts || {}), kcustom: viewClone(VIEW.kcustom || {}), groups: { ga4: !!S.ads.groups.ga4, adj: !!S.ads.groups.adj }, sisv: 1 }; }
   function viewApply(v, item, reload) {
     var it = item && typeof item === 'object' ? item : null;
     VIEW = { cols: (v && v.cols && v.cols.length ? v.cols : DEFAULT_COLS).slice(), dims: (v && v.dims) || {}, custom: (v && v.custom) || [], kpis: (v && v.kpis) || {}, charts: (v && v.charts) || {}, kcustom: (v && v.kcustom) || {} };
-    if (v && v.groups) { S.ads.groups.ga4 = !!v.groups.ga4; S.ads.groups.adj = !!v.groups.adj; S.ads.groups.sis = !!v.groups.sis; drawGroupChips(); }
+    if (v && v.groups) { S.ads.groups.ga4 = !!v.groups.ga4; S.ads.groups.adj = !!v.groups.adj; drawGroupChips(); }
+    if (v && v.cols && v.cols.length && !v.sisv) SIS_COLS.forEach(function (k) { if (VIEW.cols.indexOf(k) < 0) VIEW.cols.push(k); }); // eski kayıtlı görünümlere Search IS kolonları eklenir
     VIEW.cols = VIEW.cols.filter(function (k) { return k !== 'spend'; }); // tek para birimi: Spend (orig.) gereksiz
     VIEW_ITEM = it; VIEW_ID = it ? it.id : ''; VIEW_NAME = it ? it.name : (typeof item === 'string' ? item : '');
     lsSet('rpr_view', VIEW_ID);
@@ -1130,7 +1135,7 @@
         '<span class="vgrip" title="Sürükleyerek sırala">⋮⋮</span></div>';
     }).join('') + (off.length ? '<div class="vh muted small" style="margin:8px 6px 2px">Gizli</div>' : '') + off.map(function (c) {
       return '<div class="vrow off"><input type="checkbox" data-c="' + c.k + '"><span class="sp" data-c="' + c.k + '">' + esc(c.l) + (c.extra ? ' <span class="muted small">' + c.extra + '</span>' : '') + '</span></div>';
-    }).join('') + '<div class="muted small" style="padding:6px">GA4 Web / Adjust / Search IS kolonları tablonun üstündeki "Ekle" düğmeleriyle açılır.</div>';
+    }).join('') + '<div class="muted small" style="padding:6px">GA4 Web / Adjust kırılımları tablonun üstündeki "Ekle" düğmeleriyle açılır.</div>';
     dragSort($('vCols'), function (a, b) {
       var list = on.slice(), k = list.splice(a, 1)[0]; list.splice(b, 0, k);
       VIEW.cols = list.concat(VIEW.cols.filter(function (x) { return on.indexOf(x) < 0; }));

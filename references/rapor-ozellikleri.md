@@ -82,7 +82,7 @@ Sağ üstteki "Raporda değişmesini istediğim bir şey var" düğmesi Config >
 - ROAS = Total Revenue / Spend · Marjin = Spend / Total Revenue · CPI = Spend / Total Installs · CPS = Spend / Total Sessions
 - Cohort ROAS = (GA4 gelir + Adjust 0W cohort gelir) / Spend
 - Clicks: Google'da clicks, Meta'da link clicks.
-- Search IS kolonları tablonun üstündeki "+ Search IS" düğmesiyle açılır. Google arama ağı (ortak ağlar hariç) payıdır; Search dışı kampanyalarda boş kalır. Hesap / mecra / dönem toplamları uygun gösterim ağırlıklı hesaplanır (uygun gösterim = gösterim / gösterim payı), bu yüzden Google Ads arayüzündeki toplamla küçük farklar olabilir. Kampanya seviyesine kadar var; ad group / ad seviyesinde yok. Google Ads script'i güncellenince geçmiş ay ay yeniden çekilir (State > GADS_SIS_CURSOR).
+- Search IS kolonları varsayılan kolonlardadır; sadece verisi olan (Google Search) kampanyalarda dolu görünür, sonuçta hiç verisi yoksa kolon kendiliğinden gizlenir. Google arama ağı (ortak ağlar hariç) payıdır; Search dışı kampanyalarda boş kalır. Hesap / mecra / dönem toplamları uygun gösterim ağırlıklı hesaplanır (uygun gösterim = gösterim / gösterim payı), bu yüzden Google Ads arayüzündeki toplamla küçük farklar olabilir. Kampanya seviyesine kadar var; ad group / ad seviyesinde yok. Google Ads script'i güncellenince geçmiş ay ay yeniden çekilir (State > GADS_SIS_CURSOR).
 - Gelir ve satış **GA4 / Adjust'tan** gelir, platformların kendi bildirdiği dönüşüm değerinden değil. (Criteo gibi bir mecrada panelde gelir var ama raporda yoksa sebep eşleşmedir; aşağıya bak.)
 
 ## GA4 / Adjust eşleştirme
