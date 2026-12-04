@@ -12,12 +12,14 @@
   <header class="top">
     <div class="brand"><svg aria-label="SEM" xmlns="http://www.w3.org/2000/svg" width="87" height="31" viewBox="0 0 87 31" fill="none"><path d="M3.46743 21.1413C5.56063 23.321 8.80964 25.1457 12.9005 25.1457C16.3725 25.1457 18.0652 23.4984 18.0652 21.8057C18.0652 19.5805 15.4851 18.8251 12.0586 18.0243C7.20788 16.9094 0.978344 15.5761 0.978344 8.94615C0.978344 4.00438 5.2512 0 12.2361 0C16.9549 0 20.8683 1.42429 23.8079 4.14089L20.2904 8.76868C17.8878 6.54352 14.6842 5.51967 11.7902 5.51967C8.8961 5.51967 7.43086 6.76649 7.43086 8.54571C7.43086 10.5479 9.92449 11.1713 13.351 11.9722C18.2472 13.0825 24.4768 14.5523 24.4768 21.1413C24.4768 26.57 20.6044 30.6654 12.5956 30.6654C6.89845 30.6654 2.80307 28.7496 0 25.9466L3.47198 21.1413H3.46743Z" fill="#06AEEF"></path><path d="M28.7451 30.1288V0.446289H49.7499V5.87495H35.0611V12.3275H49.4359V17.7561H35.0611V24.6546H49.7499V30.1288H28.7451Z" fill="#06AEEF"></path><path d="M80.5021 30.1288V8.76903L72.1339 30.1288H69.3763L61.008 8.76903V30.1288H54.6875V0.446289H63.5426L70.7505 18.9574L77.963 0.446289H86.8636V30.1288H80.4975H80.5021Z" fill="#06AEEF"></path></svg><?!= brandLogo_('bsep') ?></div>
     <nav class="tabs hidden" id="tabs">
-      <button data-tab="ads" class="on">Rapor</button>
+      <button data-tab="summary" class="on">Haftalık Yönetici Özeti</button>
+      <button data-tab="ads">Rapor</button>
       <button data-tab="web">Web</button>
       <button data-tab="app">App</button>
       <button data-tab="creative">Kreatif</button>
       <? if ((BRAND.CPAS_ACCOUNTS || []).length) { ?><button data-tab="cpas"><?= BRAND.CPAS_LABEL || 'CPAS' ?></button><? } ?>
       <button data-tab="targets">Hedefler</button>
+      <button data-tab="groups">Kampanya Grupları</button>
       <button data-tab="status" id="tabStatus" class="hidden">Durum</button>
     </nav>
     <div class="spacer"></div>
@@ -101,7 +103,7 @@
           <option value="cv">Sırala: Dönüşüm</option><option value="ctr">Sırala: CTR</option><option value="i">Sırala: Gösterim</option><option value="cpa">Sırala: CPA (düşükten)</option><option value="f">Sırala: En yeni</option>
         </select>
         <input type="text" id="crQ" class="crq" placeholder="Kreatif / kampanya ara…">
-        <div class="tb-right"><div class="seg" id="crView"></div><button id="crCsv">CSV</button></div>
+        <div class="tb-right"><div class="seg" id="crView"></div><button id="crCsv">CSV</button><button id="crSheet" class="accent" title="Google Sheets'e aktar">Sheets'e aktar</button></div>
       </div>
       <div class="muted small appnote" id="crNote"></div>
       <div class="kpis" id="crKpis"></div>
@@ -180,6 +182,39 @@
     </section>
 
     <!-- DURUM -->
+    <section class="panel hidden" id="p-summary">
+      <div class="sumbar">
+        <label class="inl-l">Hafta</label><select id="sumWeek"></select>
+        <button id="sumPdf">PDF indir</button>
+        <span class="muted small" id="sumInfo"></span>
+      </div>
+      <div class="tcard hidden" id="sumAdmin">
+        <h3>Haftalık mail</h3>
+        <p class="muted small">Her pazartesi seçilen saatte geçen haftanın (Pazartesi–Pazar) özeti PDF sunum olarak aşağıdaki adreslere gider. Yorumlar rakamlardan otomatik üretilir.</p>
+        <div class="row"><label class="inl-l">Alıcılar</label><input type="text" id="sumEmails" style="flex:1;min-width:320px" placeholder="ad@marka.com, ad2@marka.com"></div>
+        <div class="row"><label class="inl-l"><input type="checkbox" id="sumEnabled"> Otomatik gönderim açık</label><label class="inl-l">Saat (pazartesi)</label><input type="time" id="sumHour" value="07:30">
+          <button id="sumSave" class="primary">Kaydet</button><button id="sumTest">Bana test gönder</button><button id="sumSendAll">Bu haftayı şimdi listeye gönder</button><span class="msg" id="sumMsg"></span></div>
+      </div>
+      <div id="sumBody"><div class="empty">Özet yükleniyor…</div></div>
+    </section>
+    <section class="panel hidden" id="p-groups">
+      <div class="tcard cgcard">
+        <h3>Kampanya grupları</h3>
+        <p class="muted small">Kampanya adında yazdığın ifadelerden biri geçen kampanyalar o gruba girer (büyük/küçük harf ve Türkçe karakter fark etmez). Birden fazla ifadeyi virgülle ayır. "Hariç tut"taki ifadelerden biri geçen kampanya o kurala girmez. Kurallar yukarıdan aşağı denenir, ilk uyan geçerlidir; aynı grup adını birden fazla satırda kullanabilirsin. En az bir grup tanımlıysa Rapor sekmesinde "Kampanya grubu" seviyesi ve kampanya satırlarında "Kampanya grubu" kolonu görünür.</p>
+        <table class="cgr" id="cgRules"></table>
+        <div class="row cgbar">
+          <button class="ghost" id="cgAdd">+ Kural ekle</button>
+          <button class="ghost" id="cgPrev">Önizle</button>
+          <button class="primary" id="cgSave">Kaydet</button>
+          <span class="muted small" id="cgMsg"></span>
+        </div>
+      </div>
+      <div class="tcard cgcard">
+        <h3>Gruplara göre kampanyalar <span class="muted small" id="cgRange"></span></h3>
+        <div id="cgOut"></div>
+      </div>
+    </section>
+
     <section class="panel hidden" id="p-targets">
       <div class="vh">Seçili tarih aralığında hedefin neresindesin</div>
       <div class="goals" id="tgGoals"></div>
@@ -201,6 +236,48 @@
       </div>
     </section>
     <section class="panel hidden" id="p-status">
+      <div class="card hidden" id="upCard">
+        <h3>Mecra raporu yükle <span class="hint" title="API'si olmayan mecraların (programatik, influencer, yayıncı raporları…) günlük raporunu Excel ya da CSV olarak ekleyin. Sistem kolonları metriklerle eşleştirir, siz onaylarsınız, sonra rapora eklenir. Sadece yetkili kişiler görür (Config > Settings > UPLOAD_EMAILS).">?</span></h3>
+        <div class="muted small">Excel (.xlsx, .xls) ya da CSV. Her satır bir gün (ya da gün × kampanya) olmalı. Aynı mecranın aynı tarihleri tekrar yüklenirse eski veri yenisiyle değişir.</div>
+        <div class="up-step" id="upStep1">
+          <div class="row wrap">
+            <label class="upfile"><input type="file" id="upFile" accept=".xlsx,.xls,.xlsm,.csv,.txt,.tsv"><span>📄 Dosya seç</span></label>
+            <span class="muted" id="upFileName">Dosya seçilmedi</span>
+            <label class="inl hidden" id="upSheetWrap">Sayfa <select id="upSheet"></select></label>
+            <label class="inl hidden" id="upHdrWrap">Başlık satırı <input type="number" id="upHdr" min="1" style="width:64px"></label>
+          </div>
+        </div>
+        <div class="up-step hidden" id="upStep2">
+          <div class="vh">1 · Kolon eşleştirme <span class="muted small" id="upTplNote"></span></div>
+          <div class="row wrap">
+            <label class="inl">Mecra adı <input type="text" id="upPlat" list="upPlatList" placeholder="ör. Programatik, Influencer, Insider" style="min-width:220px"></label>
+            <datalist id="upPlatList"></datalist>
+            <label class="inl">Para birimi <select id="upCur"></select></label>
+          </div>
+          <div class="muted small" id="upPlatNote"></div>
+          <div class="tablewrap"><table class="stat uptbl"><thead><tr><th class="t">Dosyadaki kolon</th><th class="t">Örnek değerler</th><th class="t">Sistemdeki metrik</th><th class="t">Güven</th></tr></thead><tbody id="upMapBody"></tbody></table></div>
+          <div class="row"><button class="primary" id="upPreviewBtn">Eşleştirmeyi kontrol et →</button><button id="upCancel">Vazgeç</button></div>
+        </div>
+        <div class="up-step hidden" id="upStep3">
+          <div class="vh">2 · Kontrol</div>
+          <div id="upSummary"></div>
+          <div class="warn hidden" id="upWarn"></div>
+          <div class="tablewrap" id="upSample"></div>
+          <div id="upSkipped"></div>
+          <div class="upq">
+            <b>Bu eşleşmeler ve rakamlar doğru mu?</b> <span class="muted small">Toplamları mecranın kendi paneliyle karşılaştırın.</span>
+            <div class="row"><button class="primary" id="upCommit">✓ Evet, doğru, sisteme ekle</button><button id="upBack">✗ Hayır, eşleştirmeyi düzelt</button></div>
+          </div>
+        </div>
+        <div class="msg" id="upMsg"></div>
+        <details class="tabledetails" id="upHist"><summary>Yükleme geçmişi</summary><div id="upList" class="scroll"></div></details>
+      </div>
+      <div id="stAdmin" class="hidden">
+      <div class="card" id="tabVisCard">
+        <h3>Sekme görünürlüğü <span class="hint" title="Hangi sekmenin kime görüneceğini seçin. Ajans = Google hesabıyla ana linkten girenler. Misafir = mail koduyla girenler (marka ekibi). Rapor sekmesi her zaman açıktır.">?</span></h3>
+        <div class="tablewrap"><table class="stat"><thead><tr><th class="t">Sekme</th><th class="t">Kime görünsün</th></tr></thead><tbody id="tabVisBody"></tbody></table></div>
+        <div class="row"><button class="primary" id="btnTabVis">Kaydet</button><span class="muted small" id="tabVisMsg"></span></div>
+      </div>
       <div class="grid2">
         <div class="card">
           <h3>Bağlantılar</h3>
@@ -211,20 +288,17 @@
           <div class="row"><input type="text" id="cfgUrl" readonly><button id="btnCopy">Kopyala</button></div>
         </div>
         <div class="card">
-          <h3>Sekmeler</h3>
-          <div class="muted small">Kapatılan sekme herkes için (ajans + marka ekibi) gizlenir.</div>
-          <div id="tabToggles" class="row" style="flex-wrap:wrap;gap:14px;margin-top:8px"></div>
-        </div>
-        <div class="card">
           <h3>API erişimleri</h3>
           <label>Meta erişim token'ı <span id="stMeta" class="pill"></span></label>
           <div class="row"><input type="password" id="inMeta" placeholder="System User token (ads_read)"></div>
+          <div id="adjBox">
           <label>Adjust API token <span id="stAdj" class="pill"></span></label>
           <div class="row"><input type="password" id="inAdj" placeholder="Adjust > Hesap ayarları > API token"></div>
           <label>Adjust hesap ID <span class="hint" title="Birden fazla Adjust hesabındaysanız hangi hesabın verisinin çekileceğini belirler (X-Account-ID). Adjust Suite URL'sinde ya da hesap menüsünde görünür.">?</span></label>
           <div class="row"><input type="text" id="inAdjAcc" placeholder="ör. 12345"></div>
           <label>Adjust app token(lar)</label>
           <div class="row"><input type="text" id="inAdjApps" placeholder="abc123xyz,def456..."></div>
+          </div>
           <label>TikTok access token <span id="stTiktok" class="pill"></span> <span class="hint" title="TikTok for Business Developers > uygulama (Reporting izni) > reklamveren yetkilendirmesi ile alınan uzun ömürlü token">?</span></label>
           <div class="row"><input type="password" id="inTiktok" placeholder="Access-Token (varsa)"></div>
           <div class="muted small">Token yoksa: uygulamanın yetkilendirme linkiyle reklam hesabını onayla, sonra aşağıya App ID, Secret ve yönlendirilen linki (ya da auth_code) yapıştırıp Kaydet. Token'ı rapor kendisi alır.</div>
@@ -264,6 +338,7 @@
       <div class="grid2">
         <div class="card"><h3>Veri dosyaları</h3><div id="filesBody" class="scroll"></div></div>
         <div class="card"><h3>Log</h3><div id="logBody" class="scroll"></div></div>
+      </div>
       </div>
     </section>
   </div>

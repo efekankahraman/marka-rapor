@@ -22,6 +22,11 @@ var EXT_SOURCES = { tiktok: 'TikTok', yandex: 'Yandex Direct', rtbhouse: 'RTB Ho
 var EXT_TOKEN_PROP = { tiktok: 'TIKTOK_TOKEN', yandex: 'YANDEX_TOKEN', rtbhouse: 'RTBHOUSE_TOKEN', criteo: 'CRITEO_CREDENTIALS', yango: 'YANGO_TOKEN' };
 // Raporda Google Ads / Meta yanında görünen ek platformlar
 var EXT_PLATFORMS = ['TikTok', 'Microsoft Ads', 'Yandex Direct', 'RTB House', 'Yango Ads', 'Criteo'];
+// Durum > "Mecra raporu yükle" ile eklenen mecralar (Upload.js) da ek platform sayılır
+try {
+  JSON.parse(PropertiesService.getScriptProperties().getProperty('UPLOAD_PLATFORMS') || '[]')
+    .forEach(function (p) { if (EXT_PLATFORMS.indexOf(p) < 0) EXT_PLATFORMS.push(p); });
+} catch (e) {}
 var MANUAL_SHEET = 'Manuel Veri';
 var MANUAL_HEADER = ['Tarih (YYYY-MM-DD)', 'Platform', 'Hesap ID', 'Kampanya adı', 'Harcama', 'Para birimi', 'Gösterim', 'Tıklama', 'Dönüşüm', 'Dönüşüm değeri'];
 
@@ -421,7 +426,7 @@ function ext_readAll_(ss, from, to, cb) {
     if (pl && byPlat[pl] && !known[pl + '|' + String(r[1])]) return;
     return cb(r, ix);
   };
-  return q_readShards_(ss, 'ext_campaign', from, to, f) + q_readShards_(ss, 'ext_push', from, to, f);
+  return q_readShards_(ss, 'ext_campaign', from, to, f) + q_readShards_(ss, 'ext_push', from, to, f) + q_readShards_(ss, 'ext_upload', from, to, f);
 }
 /** Accounts'ta artık olmayan (ID'si değişmiş) ek platform hesaplarının satırlarını veri dosyalarından siler. */
 function ext_purgeStale_(ss) {

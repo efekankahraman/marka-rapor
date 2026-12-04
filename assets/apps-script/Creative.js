@@ -12,9 +12,12 @@ function cr_sheet_(ss) {
 function creative_syncDaily_(ss) {
   var last = sh_getState_(ss, 'CREATIVE_LAST'), s = sh_settings_(ss), csh = ss.getSheetByName('Kreatifler');
   var fresh = csh && csh.getLastColumn() >= CR_HDR.length && String(csh.getRange(1, CR_HDR.length).getValue()) === CR_HDR[CR_HDR.length - 1];
-  if (fresh && last && !sh_dailyDue_(last, +s.DAILY_REFRESH_HOUR || 3)) return;
+  // v2: video ID'si object_story_spec / asset_feed_spec içinden de okunur (popup'ta video oynatma)
+  var schemaOk = sh_getState_(ss, 'CREATIVE_SCHEMA') === '2';
+  if (fresh && schemaOk && last && !sh_dailyDue_(last, +s.DAILY_REFRESH_HOUR || 3)) return;
   creative_sync_(ss);
   sh_setState_(ss, 'CREATIVE_LAST', sh_now_());
+  sh_setState_(ss, 'CREATIVE_SCHEMA', '2');
 }
 function creative_sync_(ss) {
   var token = PropertiesService.getScriptProperties().getProperty('META_TOKEN');
@@ -29,7 +32,7 @@ function creative_sync_(ss) {
       var j = fetchJson_(url);
       (j.data || []).forEach(function (ad) {
         var c = ad.creative || {};
-        out.push(['Meta', String(a.id), String(ad.id), ad.name || '', ad.effective_status || '', c.object_type || '', c.thumbnail_url || '', c.image_url || '', c.video_id || '',
+        out.push(['Meta', String(a.id), String(ad.id), ad.name || '', ad.effective_status || '', c.object_type || '', c.thumbnail_url || '', c.image_url || '', cr_videoId_(c),
           ad.preview_shareable_link || '', c.instagram_permalink_url || '', String(c.title || '').slice(0, 300), String(c.body || '').slice(0, 600), String(ad.created_time || '').slice(0, 10), now, c.product_set_id ? 'yes' : '', JSON.stringify(cr_texts_(c)).slice(0, 40000)]);
       });
       url = j.paging && j.paging.next;
@@ -112,6 +115,14 @@ function q_creative_(ss, p) {
     q_readShards_(ss, 'gads_asset', r7, yday, gRecent);
     q_readShards_(ss, 'gads_asset_2', r7, yday, gRecent);
   }
+  // Satış / satış tutarı GA4'ten: Rapor sekmesindeki ad seviyesi eşleştirmesiyle aynı (reklam ID'si, UTM, tek reklamlı ad group / kampanya)
+  var ga = cr_ga4Ads_(ss, p);
+  Object.keys(by).forEach(function (k) {
+    var x = by[k], g = ga[k];
+    if (x.p === 'Google Ads' && k.indexOf('@') > 0) { x.cv = null; x.v = null; x.noGa = 1; return; } // varlık (asset) seviyesinde GA4 yok
+    x.cv = g ? g.cv : 0; x.v = g ? g.v : 0; x.se = g ? g.se : 0;
+  });
+  Object.keys(texts).forEach(function (k) { if (texts[k].p === 'Google Ads') { texts[k].cv = null; texts[k].v = null; } });
   var items = [], nAct = 0;
   Object.keys(by).forEach(function (k) {
     var x = by[k], m = meta[k];
@@ -123,7 +134,7 @@ function q_creative_(ss, p) {
     else { x.act = !!recent[k]; x.st = x.act ? 'ACTIVE' : 'INACTIVE'; }
     if (x.act) nAct++;
     if (p.status === 'active' && !x.act) return;
-    x.s = Math.round(x.s * 100) / 100; x.v = Math.round(x.v * 100) / 100;
+    x.s = Math.round(x.s * 100) / 100; if (x.v != null) x.v = Math.round(x.v * 100) / 100;
     items.push(x);
   });
   items.sort(function (a, b) { return b.s - a.s; });
@@ -133,6 +144,21 @@ function q_creative_(ss, p) {
   var gHas = Object.keys(by).some(function (k) { return k.indexOf('Google Ads|') === 0; });
   return { texts: tl, gAssets: gHas, items: items.slice(0, 1500), total: Object.keys(by).length, active: nAct, synced: sh_getState_(ss, 'CREATIVE_LAST') || '', ms: Date.now() - t0,
     warnings: Object.keys(by).length ? [] : ['Seçilen aralıkta ad seviyesinde veri yok.'] };
+}
+/** GA4 satış / satış tutarı / oturum, reklam bazında: { 'Meta|<ad_id>': { cv, v, se } } (rapor para biriminde) */
+function cr_ga4Ads_(ss, p) {
+  var out = {};
+  try {
+    var res = q_report_(ss, { level: 'ad', from: p.from, to: p.to, grain: 'none', filters: {} });
+    var ix = {}; res.columns.forEach(function (c, i) { ix[c.k] = i; });
+    var off = 0;
+    if (ix.platform == null || ix.ad_id == null) return out;
+    res.rows.forEach(function (r) {
+      var k = r[ix.platform] + '|' + r[ix.ad_id], o = out[k] || (out[k] = { cv: 0, v: 0, se: 0 });
+      o.cv += +r[ix.tot_purchases] || 0; o.v += +r[ix.tot_revenue_usd] || 0; o.se += +r[ix.tot_sessions] || 0;
+    });
+  } catch (e) { sh_log_(ss, 'kreatif', 'WARN', 'GA4 reklam eşleştirmesi: ' + (e.message || e)); }
+  return out;
 }
 function apiCreative(paramsJson, gk) { GK_ = gk || '';
   return api_(function () {
@@ -262,4 +288,50 @@ function extad_yandex_(ss, a, from, to) {
       img[hh] || '', '', '', '', title, ta.Text || '', m.State === 'ON' ? 'ACTIVE' : (m.State || ''), num(c[ix.Impressions]), num(c[ix.Clicks]), num(c[ix.Cost]),
       num(c[ix.Conversions]), num(c[ix.Revenue]), cur];
   });
+}
+
+/** Meta reklam videosunun popup'ta oynatılacak hali. Önce videonun kaynak dosyası denenir (sayfa erişimi gerekir);
+ *  token'ın sayfaya erişimi yoksa reklamın Meta önizlemesi (iframe, ads_read yeter) döner. 1 saat önbellekte tutulur. */
+function apiVideoSrc(arg, gk) { GK_ = gk || '';
+  return api_(function () {
+    var o = {}; try { o = typeof arg === 'string' && arg.charAt(0) === '{' ? JSON.parse(arg) : { vid: arg }; } catch (e) { o = { vid: arg }; }
+    var vid = String(o.vid || '').trim(), ad = String(o.ad || '').trim();
+    if (!/^\d{5,25}$/.test(vid)) throw new Error('Geçersiz video');
+    if (ad && !/^\d{5,25}$/.test(ad)) ad = '';
+    var cache = CacheService.getScriptCache(), ck = 'VSRC3_' + vid + '_' + ad, hit = cache.get(ck);
+    if (hit) return JSON.parse(hit);
+    var token = PropertiesService.getScriptProperties().getProperty('META_TOKEN');
+    if (!token) throw new Error('Meta token tanımlı değil');
+    var base = 'https://graph.facebook.com/' + (sh_settings_(cfg_()).META_API_VERSION || 'v23.0') + '/';
+    var get = function (path) {
+      var r = UrlFetchApp.fetch(base + path + (path.indexOf('?') < 0 ? '?' : '&') + 'access_token=' + encodeURIComponent(token), { muteHttpExceptions: true });
+      var j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) {}
+      return j;
+    };
+    var out = null, j = get(vid + '?fields=source,picture,length'), errs = [];
+    if (j.source) out = { src: j.source, pic: j.picture || '' };
+    else if (ad) {
+      // Instagram feed önizlemesi öncelikli; alınamazsa Facebook feed
+      var pv = {};
+      ['INSTAGRAM_STANDARD', 'MOBILE_FEED_STANDARD'].forEach(function (fmt) {
+        var p = get(ad + '/previews?ad_format=' + fmt), body = p.data && p.data[0] && p.data[0].body || '';
+        var m = body.match(/src="([^"]+)"/);
+        if (m) pv[fmt] = m[1].replace(/&amp;/g, '&'); else errs.push(fmt + ': ' + ((p.error && p.error.message) || 'önizleme yok'));
+      });
+      if (pv.INSTAGRAM_STANDARD || pv.MOBILE_FEED_STANDARD) out = { ig: pv.INSTAGRAM_STANDARD || '', fb: pv.MOBILE_FEED_STANDARD || '' };
+    }
+    if (!out) throw new Error((j.error && j.error.message) || 'Video kaynağı alınamadı');
+    try { cache.put(ck, JSON.stringify(out), 3600); } catch (e) {}
+    return out;
+  });
+}
+
+/** Kreatifin video ID'si: doğrudan alan → object_story_spec.video_data → asset_feed_spec.videos[0] */
+function cr_videoId_(c) {
+  if (c.video_id) return String(c.video_id);
+  var o = c.object_story_spec || {};
+  if (o.video_data && o.video_data.video_id) return String(o.video_data.video_id);
+  var a = c.asset_feed_spec || {};
+  if (a.videos && a.videos.length && a.videos[0].video_id) return String(a.videos[0].video_id);
+  return '';
 }

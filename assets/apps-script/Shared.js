@@ -27,8 +27,11 @@ var STORE_DATASETS = {
   ga4_ag:        { shard: 'month', title: 'GA4 · Ad group · Günlük' },
   ext_campaign:  { shard: 'year',  title: 'Diğer platformlar (TikTok, Yandex, RTB House, Manuel) · Kampanya · Günlük' },
   ext_push:      { shard: 'year',  title: 'Microsoft Ads · Kampanya · Günlük' },
+  ext_upload:    { shard: 'year',  title: 'Mecra raporu yüklemeleri (Durum) · Kampanya · Günlük' },
   adjust_app:    { shard: 'month', title: 'Adjust · App (OS · network · kampanya) · Günlük' },
-  ga4_web:       { shard: 'month', title: 'GA4 · Web (kanal · kaynak · cihaz) · Günlük' }
+  ga4_web:       { shard: 'month', title: 'GA4 · Web (kanal · kaynak · cihaz) · Günlük' },
+  ga4_evt:       { shard: 'year',  title: 'GA4 · Key event sayıları (New Customer vb.) · Günlük' },
+  ga4_nc:        { shard: 'year',  title: 'GA4 · Yeni müşteri (New Customer) · Kampanya / kaynak-araç / kanal · Günlük' }
 };
 
 var SHEET_NAMES = {

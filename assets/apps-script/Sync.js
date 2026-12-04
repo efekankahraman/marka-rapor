@@ -22,7 +22,8 @@ function runSync() {
       t0 = Date.now();
     }
     // rapor para birimi değiştiyse küp yeniden kurulur
-    if (pp.getProperty('CUBE_CUR') !== REPORT_CUR + '|org1') { try { cube_build_(ss); pp.setProperty('CUBE_CUR', REPORT_CUR + '|org1'); } catch (e) { sh_log_(ss, 'cube', 'ERROR', e.message || e); } t0 = Date.now(); }
+    if (pp.getProperty('CUBE_CUR') !== REPORT_CUR + '|sisnc1') { try { cube_build_(ss); pp.setProperty('CUBE_CUR', REPORT_CUR + '|sisnc1'); } catch (e) { sh_log_(ss, 'cube', 'ERROR', e.message || e); } t0 = Date.now(); }
+    try { sh_seedBrandAccounts_(ss); } catch (e) { sh_log_(ss, 'setup', 'ERROR', 'hesap ekleme: ' + (e.message || e)); }
     maybeDaily_(ss);
     // App sekmesi verisi: ilk kez geçmişi kuyruğa al
     if (pp.getProperty('META_CPAS1') !== '1' && (BRAND.CPAS_ACCOUNTS || []).length) { try { enqueueBackfill_(ss, ['meta']); pp.setProperty('META_CPAS1', '1'); } catch (e) { sh_log_(ss, 'meta', 'ERROR', e.message || e); } }
@@ -31,6 +32,12 @@ function runSync() {
     try { probe_status_(ss); } catch (e) {}
     try { shareRoot_(ss); } catch (e) { sh_log_(ss, 'share', 'ERROR', e.message || e); }
     try { manual_sync_(ss); } catch (e) { sh_log_(ss, 'manuel', 'ERROR', e.message || e); }
+    try { sum_ensureTrigger_(ss); } catch (e) { sh_log_(ss, 'ozet', 'ERROR', 'tetikleyici: ' + (e.message || e)); }
+    // Executive summary: kurulumdan sonra bir kez adminlere test PDF'i (tasarım kontrolü)
+    if (pp.getProperty('SUMMARY_TEST6') !== '1') {
+      pp.setProperty('SUMMARY_TEST6', '1');
+      try { sum_send_(ss, sum_data_(ss, sum_period_()), (BRAND.ADMIN_EMAILS || []).slice(0, 1), true); } catch (e) { sh_log_(ss, 'ozet', 'ERROR', 'test gönderimi: ' + (e.message || e)); }
+    }
     if (!tabHidden_(ss, 'creative')) try { creative_syncDaily_(ss); } catch (e) { sh_log_(ss, 'kreatif', 'ERROR', e.message || e); }
     if (pp.getProperty('CRITEO_DIAG1') !== '1' && pp.getProperty('CRITEO_CREDENTIALS')) { pp.setProperty('CRITEO_DIAG1', '1'); try { criteo_probe_(ss); } catch (e) { sh_log_(ss, 'criteo', 'ERROR', 'teşhis: ' + (e.message || e)); } }
     if (pp.getProperty('EXT_PURGE1') !== '1') { pp.setProperty('EXT_PURGE1', '1'); try { if (ext_purgeStale_(ss)) pp.deleteProperty('CUBE_CUR'); } catch (e) { sh_log_(ss, 'ext', 'ERROR', 'eski hesap temizliği: ' + (e.message || e)); } }
@@ -229,7 +236,7 @@ function processQueue_(ss, t0) {
 
 /** Durum > Sekmeler'de kapatılan sekme mi? (o sekmenin verisi çekilmez) */
 function tabHidden_(ss, tab) {
-  return String(sh_settings_(ss).HIDDEN_TABS || '').split(',').map(function (x) { return x.trim(); }).indexOf(tab) >= 0;
+  try { return tabs_vis_(sh_settings_(ss))[tab] === 'off'; } catch (e) { return false; }
 }
 
 function runItem_(ss, it, t0) {

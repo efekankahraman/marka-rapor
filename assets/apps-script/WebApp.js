@@ -85,6 +85,7 @@ function apiBootstrap(_a, gk) { GK_ = gk || '';
       .map(function (a) { return { key: a.platform + '|' + a.id, platform: a.platform, code: a.code, name: a.name, tip: a.tip }; });
     var platforms = adPlats.filter(function (pl) { return accounts.some(function (a) { return a.platform === pl; }); });
     if (org_enabled_(ss)) { var oa = org_acct_(ss); accounts.push({ key: ORG_PLATFORM + '|organic', platform: ORG_PLATFORM, code: oa.code, name: oa.name, tip: oa.tip }); platforms.push(ORG_PLATFORM); }
+    if (oth_enabled_(ss)) { var ot = oth_acct_(ss); accounts.push({ key: OTH_PLATFORM + '|other', platform: OTH_PLATFORM, code: ot.code, name: ot.name, tip: ot.tip }); platforms.push(OTH_PLATFORM); }
     var countries = Object.keys(COUNTRIES).filter(function (c) { return !excludedMarket_(c); }).map(function (c) { return { code: c, name: COUNTRIES[c].tr }; });
     var out = {
       accounts: accounts,
@@ -95,9 +96,14 @@ function apiBootstrap(_a, gk) { GK_ = gk || '';
       appName: APP_NAME,
       curSym: REPORT_SYM, cur: REPORT_CUR,
       showCountry: showCountry_(),
+      campGroups: cg_names_(ss),
       campaignGroup: BRAND.CAMPAIGN_GROUP ? { inLabel: BRAND.CAMPAIGN_GROUP.IN_LABEL, outLabel: BRAND.CAMPAIGN_GROUP.OUT_LABEL, keyword: BRAND.CAMPAIGN_GROUP.KEYWORD, def: BRAND.CAMPAIGN_GROUP.DEFAULT || '' } : null,
       isAdmin: admin,
-      hiddenTabs: String(s.HIDDEN_TABS || '').split(',').map(function (x) { return x.trim(); }).filter(String),
+      canUpload: admin || canUpload_(ss),
+      app: app_enabled_(),
+      tabs: tabs_visible_(s, admin),
+      hiddenTabs: (function (v) { return Object.keys(v).filter(function (k) { return v[k] === 'off'; }); })(tabs_vis_(s)),
+      tabVis: admin ? tabs_vis_(s) : null,
       cpasLabel: BRAND.CPAS_LABEL || 'CPAS',
       startDate: s.START_DATE || '2025-01-01',
       today: sh_today_(),
@@ -143,9 +149,10 @@ function apiQuery(paramsJson, gk) { GK_ = gk || '';
   var out = api_(function () {
     var ss = cfg_();
     var eq = (p.filters && p.filters.eq) || {};
-    var cubeOk = p.level !== 'adgroup' && p.level !== 'ad' &&
-      Object.keys(eq).every(function (k) { return ['account_id', 'campaign_id', 'platform'].indexOf(k) >= 0; }) &&
-      (!(p.filters && p.filters.pick) || p.filters.pick.fields.every(function (k) { return ['kgroup', 'country', 'platform', 'account_id', 'campaign_id'].indexOf(k) >= 0; }));
+    var fl = p.filters || {};
+    var cubeOk = p.level !== 'adgroup' && p.level !== 'ad' && !fl.agInc && !fl.agExc && !fl.adInc && !fl.adExc &&
+      Object.keys(eq).every(function (k) { return ['account_id', 'campaign_id', 'platform', 'camp_group'].indexOf(k) >= 0; }) &&
+      (!(p.filters && p.filters.pick) || p.filters.pick.fields.every(function (k) { return ['kgroup', 'country', 'platform', 'account_id', 'campaign_id', 'camp_group'].indexOf(k) >= 0; }));
     // 2) küp: önceden eşleştirilmiş tek dosya (hızlı)  3) yoksa canlı hesap (ad seviyesi / küp henüz kurulmadıysa)
     var cube = cubeOk ? cube_load_() : null;
     return cmp_run_(p, function (q) { return cube ? q_reportCube_(ss, q, cube) : q_report_(ss, q); });
@@ -173,6 +180,13 @@ function apiExport(payloadJson, gk) { GK_ = gk || '';
     var totCur = p.totals && curIdx >= 0 ? p.totals[curIdx] : '';
     var cols = keep.map(function (i) { return p.columns[i]; });
     var rows = (p.rows || []).map(function (r) { return keep.map(function (i) { return r[i]; }); });
+    // görsel kolonları (t: 'img'): URL hücrede =IMAGE() formülü olarak yazılır, satırlar küçük resim boyutunda açılır
+    var imgCols = [];
+    cols.forEach(function (c, j) {
+      if (c.t !== 'img') return;
+      imgCols.push(j);
+      rows.forEach(function (r) { var u = String(r[j] || ''); r[j] = /^https?:\/\//.test(u) ? '=IMAGE("' + u.replace(/"/g, '%22') + '")' : ''; });
+    });
     if (p.totals) p.totals = keep.map(function (i) { return p.totals[i]; });
     var header = cols.map(function (c) { return c.l; });
     var nR = rows.length + 1 + (p.totals ? 1 : 0), nC = header.length;
@@ -185,9 +199,10 @@ function apiExport(payloadJson, gk) { GK_ = gk || '';
       var part = data.slice(off, off + 20000);
       sh.getRange(1 + off, 1, part.length, nC).setValues(part);
     }
-    var FMT = { usd: '$#,##0.00', money: '#,##0.00', int: '#,##0', num: '#,##0.00', pct: '0.00%', x: '0.00' };
     var SYM = { USD: '"$"', EUR: '"€"', TRY: '"₺"', GBP: '"£"' };
     function curFmt(c) { return c ? (SYM[c] || '"' + c + ' "') + '#,##0.00' : '#,##0.00'; }
+    // 'usd' tipli kolonlar raporun para birimindedir (Brand.js > REPORT_CURRENCY)
+    var FMT = { usd: curFmt(REPORT_CUR), money: '#,##0.00', int: '#,##0', num: '#,##0.00', pct: '0.00%', x: '0.00' };
     cols.forEach(function (c, i) {
       if (c.orig && curIdx >= 0) {
         var f = rowCur.map(function (cur) { return [curFmt(cur)]; });
@@ -198,6 +213,10 @@ function apiExport(payloadJson, gk) { GK_ = gk || '';
     sh.getRange(1, 1, 1, nC).setFontWeight('bold').setBackground('#eef2f7');
     if (p.totals) sh.getRange(nR, 1, 1, nC).setFontWeight('bold').setBackground('#f5f5f3');
     sh.setFrozenRows(1);
+    if (imgCols.length && rows.length) {
+      imgCols.forEach(function (j) { sh.setColumnWidth(j + 1, 110); });
+      sh.setRowHeightsForced(2, rows.length, 90);
+    }
     if (p.meta) {
       var info = out.insertSheet('Filtreler');
       var kv = Object.keys(p.meta).map(function (k) { return [k, String(p.meta[k])]; });
@@ -335,16 +354,6 @@ function apiSyncNow(_a, gk) { GK_ = gk || '';
   });
 }
 
-/** Durum > Sekmeler: Web / App / Kreatif / Hedefler sekmelerini açar-kapatır (herkes için). */
-function apiSetTabs(json, gk) { GK_ = gk || '';
-  return api_(function () {
-    requireAdmin_();
-    var ok = ['web', 'app', 'creative', 'targets'];
-    var list = (JSON.parse(json || '[]') || []).filter(function (t) { return ok.indexOf(t) >= 0; });
-    sh_setSetting_(cfg_(), 'HIDDEN_TABS', list.join(','));
-    return list;
-  });
-}
 
 function apiFxSync(_a, gk) { GK_ = gk || ''; return api_(function () { requireAdmin_(); return fx_sync_(cfg_()) + ' gün kur yazıldı'; }); }
 
@@ -635,3 +644,37 @@ function apiSaveView(json, gk) { GK_ = gk || '';
 
 /** Paylaşılan rapor linki: ?r=<rapor ID> */
 function RID_(e) { return String((e && e.parameter && e.parameter.r) || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 20); }
+
+/* ---------------- sekme görünürlüğü (Durum > Sekme görünürlüğü) ---------------- */
+var TAB_KEYS = ['ads', 'summary', 'web', 'app', 'creative', 'cpas', 'targets', 'groups'];
+var TAB_LEVELS = ['all', 'agency', 'admin', 'off'];
+function tabs_vis_(s) {
+  var v = {};
+  try { v = JSON.parse((s || sh_settings_(cfg_())).TAB_VISIBILITY || '{}') || {}; } catch (e) { v = {}; }
+  var base = BRAND.TAB_VISIBILITY || {}, out = {};
+  var legacy = String((s || sh_settings_(cfg_())).HIDDEN_TABS || '').split(',').map(function (x) { return x.trim(); }); // eski Durum > Sekmeler ayarı
+  TAB_KEYS.forEach(function (k) { var x = v[k] || (legacy.indexOf(k) >= 0 ? 'off' : '') || base[k] || 'all'; out[k] = TAB_LEVELS.indexOf(x) >= 0 ? x : 'all'; });
+  out.ads = 'all'; // Rapor sekmesi her zaman açık (giriş sekmesi)
+  return out;
+}
+/** Bu kullanıcının görebileceği sekmeler. Ajans = Google hesabıyla ana linkten giren; misafir = mail koduyla giren. */
+function tabs_visible_(s, admin) {
+  var v = tabs_vis_(s), agency = !!viewer_();
+  return TAB_KEYS.filter(function (k) {
+    var x = v[k];
+    if (k === 'app' && !app_enabled_()) return false; // uygulaması olmayan marka
+    return x === 'all' || (x === 'agency' && (agency || admin)) || (x === 'admin' && admin);
+  });
+}
+function apiSaveTabs(json, gk) { GK_ = gk || '';
+  return api_(function () {
+    requireAdmin_();
+    var o = JSON.parse(json || '{}'), out = {};
+    TAB_KEYS.forEach(function (k) { out[k] = TAB_LEVELS.indexOf(o[k]) >= 0 ? o[k] : 'all'; });
+    out.ads = 'all';
+    var ss = cfg_();
+    sh_setSetting_(ss, 'TAB_VISIBILITY', JSON.stringify(out));
+    sh_log_(ss, 'ayar', 'INFO', who_() + ' sekme görünürlüğünü değiştirdi: ' + JSON.stringify(out));
+    return { tabVis: out, message: 'Kaydedildi. Değişiklik sayfa yenilenince görünür.' };
+  });
+}

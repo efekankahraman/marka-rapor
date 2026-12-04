@@ -13,7 +13,7 @@ TikTok / Yandex / RTB House ─┤                                  ├─ data/
 Criteo / Yango API ──────────┤                                  └─ exports/  "Sheets'e aktar" ile oluşan tablolar
 Microsoft Ads Script (POST) ─┤                                         │
 Config > Manuel Veri ────────┘                                         ▼
-                Web uygulaması: Rapor · Web · App · Kreatif · CPAS · Hedefler · Durum (admin)
+  Web uygulaması: Haftalık Yönetici Özeti · Rapor · Web · App · Kreatif · CPAS · Hedefler · Kampanya Grupları · Durum (admin)
 ```
 
 - Hepsi raporu kuran ajans hesabının Drive'ında durur. Ücretli bağlayıcı (Supermetrics vb.) yok.
@@ -26,6 +26,16 @@ Config > Manuel Veri ────────┘                                
 
 ## Sekmeler
 
+### Haftalık Yönetici Özeti (açılış sekmesi)
+- Geçen haftanın (Pzt–Paz) yönetici özeti, ekranda ve 16:9 PDF olarak. Her pazartesi `SUMMARY_HOUR`'da (varsayılan 07:30) `SUMMARY_EMAILS`'e mail atılır; `SUMMARY_ENABLED` varsayılan kapalı. Alıcı, saat ve "şimdi gönder" sekmenin altındaki admin kartında (gönder düğmesi iki tıklamalı onaylı).
+- Sayfalar: 10 KPI kartı (harcama, ciro, sipariş, ROAS, CPS, CR, oturum, yeni müşteri, yeni müşteri maliyeti…) · mecra tablosu (CPS ve CR önceki haftayla, yeni müşteri ve maliyeti) + huni + öne çıkanlar · trend çizgileri (harcama, ciro, sipariş, oturum; bu hafta düz, önceki hafta kesikli) · son 14 günün günlük tablosu · ay başından düne kadar (MTD) önceki ayın aynı gün sayısıyla + hedef çubukları.
+- Harcama değişimi siyah gösterilir (artış/azalış iyi ya da kötü sayılmaz). Ölçüm uyarısı, hedef temposu ya da ay sonu tahmini yazılmaz; özet yöneticiye gider.
+- Başlıkta marka × SEM logoları (SummaryLogos.js, base64 PNG; `tools/logo-b64.sh`). PDF dönüştürücüsü CSS arka planlarını düşürdüğü için çubuklar PNG, grafikler satır içi SVG.
+
+### Kampanya Grupları
+- "Adında x geçen kampanyalar y grubunda" kuralları: Sıra · Grup · İçerir · Hariç · Mecra (Türkçe karakter ve büyük/küçük harf duyarsız). Config > "Kampanya Grupları" sayfasında durur, sekmede canlı önizlemeyle düzenlenir.
+- En az bir grup varsa Rapor'da "Kampanya grubu" seviyesi (Mecra'dan sonra) ve kolonu çıkar; filtre ve drill'de kullanılır. Hiçbir kurala uymayanlar "Diğer". Brand.js > CAMPAIGN_GROUP'taki tek kelimelik ikili ayrımdan (E-com / Kurumsal) bağımsızdır; ikisi birlikte de kullanılabilir.
+
 ### Rapor (reklam performansı)
 - **Seviye:** Toplam › Ülke › Platform › Hesap › Kampanya › Ad group › Ad. İsimlere tıklayınca bir alt seviyeye inilir; üstteki etiketlerden geri çıkılır. Zaman: dönemsiz / günlük / haftalık / aylık.
 - Tek ülkede yayındaysa (`SHOW_COUNTRY: false`) ülke seviyesi, filtresi ve kolonu yok.
@@ -35,7 +45,8 @@ Config > Manuel Veri ────────┘                                
 - **Karşılaştırma:** tarih seçicinin yanındaki "Karşılaştır". Önceki dönem (varsayılan), geçen yıl aynı dönem ya da özel aralık. Değişim yüzdesi kartlarda ve tablodaki her hücrede görünür; maliyet metriklerinde düşüş yeşildir. Tüm sekmelerde geçerli.
 - **Hedef kartları:** Hedefler sekmesinde girilen hedefler (satış tutarı, satış adedi, session, harcama) seçili tarih aralığına göre gün oranlı hesaplanıp ilerleme kartı olarak görünür. "Bu ay" seçiliyken beklenen tempo çizgisi ve ay sonu tahmini de var.
 - **Kampanya grubu seviyesi:** CAMPAIGN_GROUP tanımlıysa rapor "Kampanya grubu" seviyesiyle açılır (ör. E-com / Kurumsal yan yana). Bir gruba tıklayınca o gruba filtrelenmiş olarak ülke seviyesine iner; üstteki etiketten çıkılır. Varsayılan filtre yoktur.
-- **Filtreler:** ülke, mecra, hesap, kampanya grubu (CAMPAIGN_GROUP varsa), kampanya adı içerir / içermez (YA DA / VE), metrik filtresi (ör. ROAS > 3), seçili satırlarla sınırla.
+- **Filtreler:** ülke, mecra, hesap, kampanya grubu (CAMPAIGN_GROUP varsa), kampanya adı, **ad set / ad group adı** ve **ad adı** içerir / içermez (YA DA / VE), metrik filtresi (ör. ROAS > 3), seçili satırlarla sınırla.
+- Ad set / ad filtresi her seviyede geçerli (ör. Mecra seviyesinde sadece filtrelenen ad set'lerin toplamı). GA4 bu durumda ad (ya da ad group) seviyesinde eşleştirilip filtrelenir; reklama bağlanamayan GA4 verisi dahil edilmez, uyarı satırı çıkar. Yeni müşteri bu filtrede 0 olur (sadece kampanya seviyesinde var). Ad kırılımı olmayan ek platformlar (TikTok, Yandex, RTB House vb.) bu filtrede görünmez, 186 gün sınırı geçerli.
 - **Trend:** birden çok metrik, isteğe bağlı kırılım, metrik başına grafik ya da tek grafik (endeks).
 - CSV ve "Google Sheets'e aktar" görünen kolonları ve (varsa) seçili satırları içerir.
 - Ad / ad group seviyesinde tarih aralığı en fazla 186 gün (Settings > AD_LEVEL_MAX_DAYS).
@@ -51,6 +62,7 @@ Config > Manuel Veri ────────┘                                
 - Adjust'a maliyet aktarılmıyorsa CPI / ROAS, Meta (app objective) ve Google Ads App kampanyalarının **panel harcamasından** hesaplanır.
 
 ### Kreatif
+- Satış, ciro ve ROAS **GA4'ten** (ad seviyesi eşleştirme; panel dönüşümü değil). Google asset kartları ve metinler GA4'e bağlanamadığı için satışsız görünür; kreatif toplamı bu yüzden kampanya toplamından düşük olabilir.
 - Verisi akan tüm mecraların kreatifleri, seçili tarih aralığındaki performansla: Meta (görsel / video / carousel), Google Ads (PMax asset group görsel ve videoları ayrı ayrı, Search görsel uzantıları, Demand Gen / YouTube), RTB House, Yandex.
 - Aynı içerik (farklı boyutlar dahil) **birleşik** gösterilir; detayda boyut bazında performans. "Ayrı ayrı" seçeneği de var.
 - **Eklenen / Otomatik** etiketi ve filtresi (Google'ın otomatik ürettiği varlıklar ayrılır). Logolar ve görseli olmayan katalog reklamları gizlenir.
@@ -66,6 +78,8 @@ Config > Manuel Veri ────────┘                                
 
 ### Durum (sadece admin)
 - Token girişi (Meta, Adjust, TikTok, Yandex, RTB House, Criteo, Yango), kuyruk, loglar, veri dosyaları, Config linki, misafir linki, backfill / önbellek düğmeleri, geri bildirimler.
+- **Mecra raporu yükle:** API'si olmayan mecranın Excel / CSV'si; kolonlar otomatik eşleştirilir, kullanıcı onaylar (ayrıntı: kurulum rehberi > 9). Adminler + `UPLOAD_EMAILS`.
+- **Sekme görünürlüğü:** her sekme için herkes / sadece ajans / sadece admin / kapalı (Settings > `TAB_VISIBILITY`).
 
 Sağ üstteki "Raporda değişmesini istediğim bir şey var" düğmesi Config > Feedback'e yazar.
 
@@ -78,11 +92,13 @@ Sağ üstteki "Raporda değişmesini istediğim bir şey var" düğmesi Config >
 | ADJUST | Adjust Sessions, Purchase, Revenue, Installs (+ 0W cohort) |
 | TOTAL | Total Sessions, Total Purchase, Total Revenue, Total Installs |
 | SEARCH IS | Search Impr. Share, Search Lost IS (Budget), Search Lost IS (Rank), Search Top IS, Search Abs. Top IS (sadece Google Search kampanyaları) |
+| YENİ MÜŞTERİ | New Customer, Cost / New Customer |
 
 - ROAS = Total Revenue / Spend · Marjin = Spend / Total Revenue · CPI = Spend / Total Installs · CPS = Spend / Total Sessions
 - Cohort ROAS = (GA4 gelir + Adjust 0W cohort gelir) / Spend
 - Clicks: Google'da clicks, Meta'da link clicks.
 - Search IS kolonları varsayılan kolonlardadır; sadece verisi olan (Google Search) kampanyalarda dolu görünür, sonuçta hiç verisi yoksa kolon kendiliğinden gizlenir. Google arama ağı (ortak ağlar hariç) payıdır; Search dışı kampanyalarda boş kalır. Hesap / mecra / dönem toplamları uygun gösterim ağırlıklı hesaplanır (uygun gösterim = gösterim / gösterim payı), bu yüzden Google Ads arayüzündeki toplamla küçük farklar olabilir. Kampanya seviyesine kadar var; ad group / ad seviyesinde yok. Google Ads script'i güncellenince geçmiş ay ay yeniden çekilir (State > GADS_SIS_CURSOR).
+- New Customer: GA4 key event'i (`SUMMARY_NEWCUST_EVENT`, varsayılan "New Customer") olay sayısı; `ga4_nc` veri setinden kampanya → kaynak/araç (Organik) → kalan "Diğer" sırasıyla eşleşir. Cost / New Customer = Spend / New Customer.
 - Gelir ve satış **GA4 / Adjust'tan** gelir, platformların kendi bildirdiği dönüşüm değerinden değil. (Criteo gibi bir mecrada panelde gelir var ama raporda yoksa sebep eşleşmedir; aşağıya bak.)
 
 ## GA4 / Adjust eşleştirme

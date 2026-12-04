@@ -140,6 +140,8 @@ function main(budget) {
       try { ga4_agSync_(ss, sh_addDays_(today, -(+s.GA4_LOOKBACK_DAYS || 3)), today); sh_setState_(ss, PREFIX + 'AG_LAST_REFRESH', sh_now_()); }
       catch (e) { sh_log_(ss, 'ga4x', 'ERROR', 'ad group yenileme: ' + (e.message || e)); }
     }
+    // ga4_ag'ye yeni boyut eklendiğinde (v2: Google Ads reklam ID'si) geçmiş bir kez yeniden çekilir
+    if (sh_getState_(ss, PREFIX + 'AG_SCHEMA') !== '2') { sh_setState_(ss, PREFIX + 'AG_CURSOR', today.slice(0, 7)); sh_setState_(ss, PREFIX + 'AG_SCHEMA', '2'); }
     var agc = sh_getState_(ss, PREFIX + 'AG_CURSOR') || today.slice(0, 7);
     while (agc >= agStart.slice(0, 7) && Date.now() - t0 < LIMIT * 0.6) {
       var aFrom = agc + '-01', aTo = sh_monthEnd_(aFrom);
@@ -166,6 +168,37 @@ function main(budget) {
       }).join(' | ') || 'criteo kaynaklı oturum yok'));
     } catch (e) { sh_log_(ss, 'ga4x', 'ERROR', 'Criteo teşhisi: ' + (e.message || e)); }
     sh_setState_(ss, PREFIX + 'CRITEO_DIAG', '1');
+  }
+  // 1b2) Özet: key event sayıları (ga4_evt) — ilk çalıştırmada başlangıçtan, sonra her gün son 7 gün
+  if (Date.now() - t0 < LIMIT) {
+    try {
+      var eInit = sh_getState_(ss, PREFIX + 'EVT_INIT') === '1', eLast = sh_getState_(ss, PREFIX + 'EVT_LAST_REFRESH');
+      if (!eInit || sh_dailyDue_(eLast, +s.DAILY_REFRESH_HOUR || 3)) {
+        var en = ga4_evtSync_(ss, eInit ? sh_addDays_(today, -7) : start, today);
+        sh_setState_(ss, PREFIX + 'EVT_INIT', '1'); sh_setState_(ss, PREFIX + 'EVT_LAST_REFRESH', sh_now_());
+        if (!eInit) sh_log_(ss, 'ga4x', 'INFO', 'key event backfill: ' + en + ' satır');
+      }
+    } catch (e) { sh_log_(ss, 'ga4x', 'ERROR', 'key event: ' + (e.message || e)); }
+  }
+  // 1b3) Yeni müşteri, kampanya / kaynak-araç / kanal kırılımlı (ga4_nc): ilk çalıştırmada aylık backfill (START_DATE'e kadar), sonra her gün son 7 gün
+  if (Date.now() - t0 < LIMIT) {
+    try {
+      var nLast = sh_getState_(ss, PREFIX + 'NC_LAST_REFRESH');
+      if (sh_getState_(ss, PREFIX + 'NC_INIT') === '1' && sh_dailyDue_(nLast, +s.DAILY_REFRESH_HOUR || 3)) {
+        ga4_ncSync_(ss, sh_addDays_(today, -7), today); sh_setState_(ss, PREFIX + 'NC_LAST_REFRESH', sh_now_());
+      }
+      var nc = sh_getState_(ss, PREFIX + 'NC_CURSOR') || today.slice(0, 7);
+      while (sh_getState_(ss, PREFIX + 'NC_INIT') !== '1' && Date.now() - t0 < LIMIT * 0.8) {
+        var nFrom = nc + '-01', nTo = sh_monthEnd_(nFrom);
+        if (nTo > today) nTo = today;
+        if (nFrom < start) nFrom = start;
+        var nn = ga4_ncSync_(ss, nFrom, nTo);
+        sh_log_(ss, 'ga4x', 'INFO', 'yeni müşteri ' + nFrom + '→' + nTo + ': ' + nn + ' satır');
+        nc = sh_addDays_(nFrom.slice(0, 7) + '-01', -1).slice(0, 7);
+        sh_setState_(ss, PREFIX + 'NC_CURSOR', nc);
+        if (nc < start.slice(0, 7)) { sh_setState_(ss, PREFIX + 'NC_INIT', '1'); sh_setState_(ss, PREFIX + 'NC_LAST_REFRESH', sh_now_()); }
+      }
+    } catch (e) { sh_log_(ss, 'ga4x', 'ERROR', 'yeni müşteri: ' + (e.message || e)); }
   }
   // 1c) Web sekmesi verisi (ga4_web): günlük yenileme + START_DATE'e kadar aylık backfill
   var wLast = sh_getState_(ss, PREFIX + 'WEB_LAST_REFRESH');

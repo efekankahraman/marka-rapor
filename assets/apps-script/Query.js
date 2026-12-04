@@ -15,7 +15,7 @@ var ADS_LEVELS = {
 };
 
 var FIELD_LABELS = {
-  period: 'Dönem', kgroup: 'Kampanya grubu', platform: 'Mecra', country: 'Ülke', tip: 'Tip', account_name: 'Hesap', account_id: 'Hesap ID',
+    period: 'Dönem', kgroup: 'Kampanya grubu', platform: 'Mecra', country: 'Ülke', tip: 'Tip', camp_group: 'Kampanya grubu', account_name: 'Hesap', account_id: 'Hesap ID',
   currency: 'Para birimi', campaign_name: 'Kampanya', campaign_id: 'Kampanya ID', adgroup_name: 'Ad group / Ad set',
   adgroup_id: 'Ad group ID', ad_name: 'Ad', ad_id: 'Ad ID', ad_type: 'Ad tipi', channel: 'Kanal',
   app: 'App', os: 'OS', partner: 'Network', campaign: 'Kampanya', adgroup: 'Adgroup', property: 'GA4 property'

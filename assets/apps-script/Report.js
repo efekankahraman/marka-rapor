@@ -16,6 +16,7 @@ var R_LEVELS = {
   country: ['country'],
   platform: ['country', 'platform'],
   account: ['country', 'platform', 'account_name', 'account_id'],
+  cgroup: ['camp_group'],
   campaign: ['country', 'platform', 'account_name', 'account_id', 'campaign_name', 'campaign_id'],
   adgroup: ['country', 'platform', 'account_name', 'account_id', 'campaign_name', 'campaign_id', 'adgroup_name', 'adgroup_id'],
   ad: ['country', 'platform', 'account_name', 'account_id', 'campaign_name', 'campaign_id', 'adgroup_name', 'adgroup_id', 'ad_name', 'ad_id', 'ad_type']
@@ -36,12 +37,17 @@ if (!showCountry_()) {
 function r_sum_(a, b) { return (a || 0) + (b || 0); }
 
 /** Kullanıcının seçtiği boyutlar (Görünüm > Boyutlar). Seviyede izin verilenler dışında kalanlar atılır; boşsa seviyenin varsayılanı. */
-var R_DIM_ALL = ['kgroup', 'platform', 'country', 'tip', 'account_name', 'account_id', 'campaign_name', 'campaign_id', 'adgroup_name', 'adgroup_id', 'ad_name', 'ad_id', 'ad_type'];
+var R_DIM_ALL = ['kgroup', 'platform', 'country', 'tip', 'camp_group', 'account_name', 'account_id', 'campaign_name', 'campaign_id', 'adgroup_name', 'adgroup_id', 'ad_name', 'ad_id', 'ad_type'];
 function r_dims_(p, level) {
   var base = R_LEVELS[level] || R_LEVELS.campaign;
+  // kampanya grubu tanımlıysa kampanya / ad group / ad seviyelerinde hesaptan önce "Kampanya grubu" kolonu
+  if ((level === 'campaign' || level === 'adgroup' || level === 'ad') && cg_on_()) {
+    base = base.slice(); base.splice(base.indexOf('account_name'), 0, 'camp_group');
+  }
   if (!p || !p.dims || !p.dims.length) return base;
-  var max = level === 'ad' ? 13 : level === 'adgroup' ? 10 : 8;
-  var ok = R_DIM_ALL.slice(0, max).filter(function (f) { return (showCountry_() || f !== 'country') && (f !== 'kgroup' || !!R_LEVELS.kgroup); });
+  var max = level === 'ad' ? 14 : level === 'adgroup' ? 11 : 9;
+  var cgOn = cg_on_();
+  var ok = R_DIM_ALL.slice(0, max).filter(function (f) { return (showCountry_() || f !== 'country') && (f !== 'kgroup' || !!R_LEVELS.kgroup) && (cgOn || f !== 'camp_group'); });
   var out = [];
   p.dims.forEach(function (f) { if (ok.indexOf(f) >= 0 && out.indexOf(f) < 0) out.push(f); });
   return out.length ? out : base;
@@ -87,12 +93,25 @@ var R_METRICS = [
   { k: 'sis_lost_budget', l: 'Search Lost Impr. (Budget)', u: 'num', g: 'sis', raw: 1 },
   { k: 'sis_lost_rank', l: 'Search Lost Impr. (Rank)', u: 'num', g: 'sis', raw: 1 },
   { k: 'sis_top', l: 'Search Top Impr.', u: 'num', g: 'sis', raw: 1 },
-  { k: 'sis_abs_top', l: 'Search Abs. Top Impr.', u: 'num', g: 'sis', raw: 1 }
+  { k: 'sis_abs_top', l: 'Search Abs. Top Impr.', u: 'num', g: 'sis', raw: 1 },
+  { k: 'ga_newcust', l: 'New Customer', u: 'int', g: 'tot', web: 1 },
+  { k: 'cpnc', l: 'Cost / New Customer', u: 'usd', g: 'plat', web: 1, d: function (m) { return q_div_(m.spend_usd, m.ga_newcust); } }
 ];
+// Brand.js > APP_ENABLED: false → uygulama (Adjust) metrikleri rapordan, KPI'lardan ve trendden kalkar
+var APP_ONLY_METRICS = ['cpi', 'installs', 'cost_per_install', 'adj_sessions', 'adj_purchases', 'adj_revenue_usd', 'adj_installs',
+  'adj_c_purchases', 'adj_c_revenue_usd', 'cohort_roas', 'coh_purchases', 'coh_revenue_usd', 'tot_installs'];
+function app_enabled_() { return typeof BRAND === 'undefined' || BRAND.APP_ENABLED !== false; }
+// Uygulama yoksa tek kaynak GA4: "GA4 …" ve "Total …" kopyaları yerine tek set (Sessions / Purchase / Revenue) kalır
+var SINGLE_SOURCE_DROP = ['ga_sessions', 'ga_purchases', 'ga_revenue_usd'];
+var SINGLE_SOURCE_LABELS = { tot_sessions: 'Sessions', tot_purchases: 'Purchase', tot_revenue_usd: 'Revenue' };
+if (!app_enabled_()) {
+  R_METRICS = R_METRICS.filter(function (m) { return APP_ONLY_METRICS.indexOf(m.k) < 0 && SINGLE_SOURCE_DROP.indexOf(m.k) < 0; });
+  R_METRICS.forEach(function (m) { if (SINGLE_SOURCE_LABELS[m.k]) m.l = SINGLE_SOURCE_LABELS[m.k]; });
+}
 var R_SUMS = ['spend_usd', 'spend', 'clicks', 'impressions', 'installs',
   'ga_sessions', 'ga_purchases', 'ga_revenue_usd', 'adj_sessions', 'adj_purchases', 'adj_revenue_usd', 'adj_installs',
   'adj_c_purchases', 'adj_c_revenue_usd',
-  'sis_impr', 'sis_elig', 'sis_lost_budget', 'sis_lost_rank', 'sis_top', 'sis_abs_top'];
+  'sis_impr', 'sis_elig', 'sis_lost_budget', 'sis_lost_rank', 'sis_top', 'sis_abs_top', 'ga_newcust'];
 
 /**
  * Kampanya adı eşleştirme anahtarı: URL-decode, sondaki "(123456)" ID'si atılır, sadece harf+rakam kalır.
@@ -122,22 +141,27 @@ function q_report_(ss, p) {
   var t0 = Date.now();
   var s = sh_settings_(ss);
   var level = R_LEVELS[p.level] ? p.level : 'campaign';
-  var useAd = level === 'adgroup' || level === 'ad';
+  var f = p.filters || {};
+  var agInc = q_regex_(f.agInc), agExc = q_regex_(f.agExc), adInc = q_regex_(f.adInc), adExc = q_regex_(f.adExc);
+  var adF = !!(agInc || agExc || adInc || adExc);
+  var useAd = level === 'adgroup' || level === 'ad' || adF;
   var maxDays = +s.AD_LEVEL_MAX_DAYS || 186;
   if (useAd && q_daysBetween_(p.from, p.to) > maxDays) {
     throw new Error('Ad / ad group seviyesinde en fazla ' + maxDays + ' günlük aralık seçilebilir (şu an ' + q_daysBetween_(p.from, p.to) + ' gün). Tarih aralığını daraltın.');
   }
   var groupFields = r_dims_(p, level);
-  // GA4/Adjust: kampanya seviyesine kadar kampanya adıyla; ad group seviyesinde kampanya + ad group adıyla eşleşir (ad seviyesinde yok)
-  var isAg = level === 'adgroup';
-  var withWeb = !useAd || isAg;
+  // GA4/Adjust: kampanya seviyesine kadar kampanya adıyla; ad group seviyesinde kampanya + ad group adıyla;
+  // ad seviyesinde Google Ads reklam ID'si (GA4 sessionGoogleAdsCreativeId) ya da utm_content (= reklam adı / {{ad.id}}) ile eşleşir
+  var isAg = level === 'adgroup', isAd = level === 'ad';
+  // ad set / ad adı filtresi varsa GA4 de ad (ya da ad group) seviyesinde eşleştirilip filtrelenir
+  var matchAd = isAd || !!(adInc || adExc), matchAg = !matchAd && (isAg || adF);
+  var withWeb = !useAd || matchAg || matchAd;
   var hasAcct = groupFields.indexOf('account_id') >= 0;
   var metrics = R_METRICS.filter(function (m) { return (withWeb || !m.web) && (hasAcct || !m.orig); });
 
   var acc = {};
   sh_accounts_(ss).forEach(function (a) { acc[a.platform + '|' + a.id] = a; });
   var perUsd = fx_loader_(ss);
-  var f = p.filters || {};
   var plat = f.platforms && f.platforms.length ? f.platforms : ['Google Ads', 'Meta'].concat(EXT_PLATFORMS);
   var cset = f.countries && f.countries.length ? q_set_(f.countries) : null;
   var aset = f.accounts && f.accounts.length ? q_set_(f.accounts) : null;
@@ -145,14 +169,26 @@ function q_report_(ss, p) {
   var inc = q_regex_(f.campInc), exc = q_regex_(f.campExc), kindFn = q_kindFn_(f);
   var eq = f.eq || {};
   var pickFn = r_pickFn_(f);
+  var cgf = cg_fn_(cg_rules_(ss));
   var fxMissing = {};
   var agg = q_agg_(groupFields, p.grain, R_SUMS);
   var byKey = {}, byId = {}, byAg = {}, agNoMatch = {};
+  var byAdId = {}, byAd3 = {}, byAd2 = {}, byAd2dup = {}, adNoMatch = {}, byAdAg = {}, byAdAgDup = {}, byAdCamp = {}, byAdCampDup = {};
 
+  function adPass(o) {
+    if (!adF) return true;
+    var ag = String(o.adgroup_name || ''), ad = String(o.ad_name || '');
+    if (ag === '(eşleşmeyen ad group)' || ad === '(eşleşmeyen ad)') return false;
+    if (agInc && !agInc.test(ag)) return false;
+    if (agExc && ag && agExc.test(ag)) return false;
+    if (adInc && !adInc.test(ad)) return false;
+    if (adExc && ad && adExc.test(ad)) return false;
+    return true;
+  }
   function accept(o) {
     var a = acc[o.platform + '|' + o.account_id];
     if (!a || !a.active) return;
-    o.country = a.code; o.tip = a.tip; o.account_name = a.name; o.kgroup = q_kindOf_(o.campaign_name, o.platform);
+    o.country = a.code; o.tip = a.tip; o.account_name = a.name; o.kgroup = q_kindOf_(o.campaign_name, o.platform); o.camp_group = cgf(o.platform, o.campaign_name);
     if (cset && !cset[a.code]) return;
     if (aset && !aset[o.platform + '|' + o.account_id]) return;
     if (tips && !tips.some(function (t) { return a.tip.indexOf(t) >= 0; })) return;
@@ -164,20 +200,38 @@ function q_report_(ss, p) {
     var rate = perUsd(o.date, o.currency);
     if (!rate) fxMissing[o.currency] = 1;
     o.spend_usd = rate ? o.spend / rate : 0;
-    agg.add(o);
+    if (adPass(o)) agg.add(o); // eşleştirme indeksleri filtreden bağımsız kurulur (GA4 başka reklama yanlış bağlanmasın)
     var ck = r_ckey_(o.campaign_name);
     if (!byKey[ck]) {
-      var dims = { platform: o.platform, country: o.country, tip: o.tip, kgroup: o.kgroup, account_name: o.account_name, account_id: o.account_id,
+      var dims = { platform: o.platform, country: o.country, tip: o.tip, kgroup: o.kgroup, camp_group: o.camp_group, account_name: o.account_name, account_id: o.account_id,
         campaign_name: o.campaign_name, campaign_id: o.campaign_id, currency: o.currency };
       byKey[ck] = dims;
       byId[String(o.campaign_id)] = dims;
     }
-    if (isAg) {
+    if (matchAg) {
       var gk = ck + '|' + r_ckey_(o.adgroup_name);
       if (!byAg[gk]) {
         var gd = {}; for (var q in byKey[ck]) gd[q] = byKey[ck][q];
         gd.campaign_name = o.campaign_name; gd.campaign_id = o.campaign_id; gd.adgroup_name = o.adgroup_name; gd.adgroup_id = o.adgroup_id;
         byAg[gk] = gd;
+      }
+    }
+    if (matchAd && o.ad_id !== '' && o.ad_id != null) {
+      var aid = String(o.ad_id);
+      if (!byAdId[aid]) {
+        var dd = {}; for (var q2 in byKey[ck]) dd[q2] = byKey[ck][q2];
+        dd.campaign_name = o.campaign_name; dd.campaign_id = o.campaign_id; dd.adgroup_name = o.adgroup_name; dd.adgroup_id = o.adgroup_id;
+        dd.ad_name = o.ad_name; dd.ad_id = o.ad_id; dd.ad_type = o.ad_type;
+        byAdId[aid] = dd;
+        if (!byAdCamp[ck]) byAdCamp[ck] = dd; else if (byAdCamp[ck] !== dd) byAdCampDup[ck] = 1; // kampanyada tek reklam/asset group varsa
+        var agk = ck + '|' + r_ckey_(o.adgroup_name);
+        if (!byAdAg[agk]) byAdAg[agk] = dd; else if (byAdAg[agk] !== dd) byAdAgDup[agk] = 1; // set'te tek reklam varsa (PMax asset group) set adıyla eşleşir
+        var ak = r_ckey_(o.ad_name);
+        if (ak) {
+          var k3 = ck + '|' + r_ckey_(o.adgroup_name) + '|' + ak, k2 = ck + '|' + ak;
+          if (!byAd3[k3]) byAd3[k3] = dd;
+          if (!byAd2[k2]) byAd2[k2] = dd; else if (byAd2[k2] !== dd) byAd2dup[k2] = 1; // aynı adlı reklam birden fazla sette
+        }
       }
     }
   }
@@ -247,11 +301,39 @@ function q_report_(ss, p) {
     }
     return agNoMatch[key];
   }
+  /** Ad seviyesinde GA4 satırını reklama bağlar: Google Ads reklam ID'si → utm_content reklam ID'si → set + reklam adı → reklam adı (tekse);
+   *  bulunamazsa kampanyanın "(eşleşmeyen ad)" satırı */
+  function adDims(campDims, campName, r, ix) {
+    var col = function (h) { return ix[h] != null ? String(r[ix[h]] || '') : ''; };
+    var gadId = col('gads_ad_id'), cont = col('utm_content'), term = col('utm_term'), gagn = col('gads_adgroup');
+    var d = null;
+    if (/^\d{5,}$/.test(gadId)) d = byAdId[gadId];
+    if (!d && /^\d{5,}$/.test(cont)) d = byAdId[cont];
+    var ak = r_ckey_(cont);
+    if (!d && ak) {
+      var cks = [r_ckey_(campDims.campaign_name), r_ckey_(campName)];
+      [term, gagn].forEach(function (g) { if (!d && g) cks.forEach(function (c) { if (!d) d = byAd3[c + '|' + r_ckey_(g) + '|' + ak]; }); });
+      cks.forEach(function (c) { if (!d && byAd2[c + '|' + ak] && !byAd2dup[c + '|' + ak]) d = byAd2[c + '|' + ak]; });
+    }
+    if (!d) {
+      var cks2 = [r_ckey_(campDims.campaign_name), r_ckey_(campName)];
+      [gagn, term].forEach(function (g) { if (!d && g) cks2.forEach(function (c) { var k = c + '|' + r_ckey_(g); if (!d && byAdAg[k] && !byAdAgDup[k]) d = byAdAg[k]; }); });
+      cks2.forEach(function (c) { if (!d && byAdCamp[c] && !byAdCampDup[c]) d = byAdCamp[c]; });
+    }
+    if (d) return d;
+    var key = campDims.campaign_id + '|' + campDims.account_id;
+    if (!adNoMatch[key]) {
+      var x = {}; for (var q in campDims) x[q] = campDims[q];
+      x.adgroup_name = ''; x.adgroup_id = ''; x.ad_name = '(eşleşmeyen ad)'; x.ad_id = ''; x.ad_type = '';
+      adNoMatch[key] = x;
+    }
+    return adNoMatch[key];
+  }
   var agStart = String(s.AG_START_DATE || '2026-01-01');
   var gaProps = {};
-  if (isAg) sh_accounts_(ss, 'GA4').forEach(function (a) { gaProps[String(a.id)] = a; });
+  if (matchAg || matchAd) sh_accounts_(ss, 'GA4').forEach(function (a) { gaProps[String(a.id)] = a; });
 
-  if (withWeb && isAg) {
+  if (withWeb && (matchAg || matchAd)) {
     // GA4 (web) — ga4_ag: kampanya + ad group (köprü script'i yazar)
     q_readShards_(ss, 'ga4_ag', p.from, p.to, function (r, ix) {
       var name = String(r[ix.campaign] || '');
@@ -262,8 +344,12 @@ function q_report_(ss, p) {
       var cd = (mid && byId[mid]) || (gid && byId[gid]) || r_ckLookup_(byKey, name);
       if (!cd) { miss('GA4', name, code, sess, pur); return; }
       var dims = null;
-      for (var ci = 0; ci < cands.length && !dims; ci++) dims = agDims(cd, name, cands[ci], true);
-      if (!dims) dims = agDims(cd, name, '');
+      if (matchAd) dims = adDims(cd, name, r, ix);
+      else {
+        for (var ci = 0; ci < cands.length && !dims; ci++) dims = agDims(cd, name, cands[ci], true);
+        if (!dims) dims = agDims(cd, name, '');
+      }
+      if (!adPass(dims)) return;
       var pa = gaProps[String(r[1])];
       if (pa && !pa.active) return;
       var rate = perUsd(r[0], (pa && pa.currency) || 'USD');
@@ -281,7 +367,8 @@ function q_report_(ss, p) {
       var id = r_cid_(name);
       var cd = (id && byId[id]) || r_ckLookup_(byKey, name);
       if (!cd) { miss('Adjust', name, '', sess, pur); return; }
-      var dims = agDims(cd, name, agn.replace(/\s*\(\d+\)\s*$/, ''));
+      var dims = matchAd ? adDims(cd, name, [], {}) : agDims(cd, name, agn.replace(/\s*\(\d+\)\s*$/, ''));
+      if (!adPass(dims)) return;
       var rate = perUsd(r[0], acurA);
       var o = { date: r[0], adj_sessions: sess, adj_purchases: pur, adj_revenue_usd: rate ? (ix[rmA] != null ? +r[ix[rmA]] || 0 : 0) / rate : 0,
         adj_installs: +r[ix.installs] || 0,
@@ -292,7 +379,7 @@ function q_report_(ss, p) {
     });
   }
 
-  if (withWeb && !isAg) {
+  if (withWeb && !matchAg && !matchAd) {
     // GA4 (web) — sessionCampaignName ile eşleşir
     ga4_rows_(ss, p.from, p.to, function (r, ix, pa, gcode) {
       var name = ix.sessionCampaignName != null ? String(r[ix.sessionCampaignName]) : '';
@@ -337,8 +424,11 @@ function q_report_(ss, p) {
   if (out.truncated) out.warnings.push(out.truncated + ' satırdan ilk 60.000 gösteriliyor. Filtre ekleyin.');
   if (!files) out.warnings.push('Seçilen aralıkta veri dosyası yok (senkron henüz tamamlanmamış olabilir).');
   if (!withWeb) out.warnings.push('GA4 / Adjust metrikleri ad seviyesinde gösterilmez (ad group seviyesine kadar eşleşir).');
-  if (isAg && p.from < agStart) out.warnings.push('Ad group seviyesinde GA4 / Adjust verisi ' + agStart + ' tarihinden itibaren var.');
-  if (isAg && Object.keys(agNoMatch).length) out.warnings.push('Ad group adı eşleşmeyen GA4 / Adjust verisi kampanyanın "(eşleşmeyen ad group)" satırında gösteriliyor.');
+  if ((matchAg || matchAd) && p.from < agStart) out.warnings.push((isAd ? 'Ad' : 'Ad group') + ' seviyesinde GA4 verisi ' + agStart + ' tarihinden itibaren var.');
+  if (matchAd && !adF && Object.keys(adNoMatch).length) out.warnings.push('Reklama bağlanamayan GA4 verisi kampanyanın "(eşleşmeyen ad)" satırında (Meta: utm_content = reklam adı ya da {{ad.id}}; Google Ads: otomatik etiketleme; PMax ve TikTok reklam kırılımı vermez).');
+  if (isAd) { try { out.creatives = r_adCreatives_(ss, out, p); } catch (e) { out.warnings.push('Kreatif görselleri okunamadı: ' + (e.message || e)); } }
+  if (matchAg && !adF && Object.keys(agNoMatch).length) out.warnings.push('Ad group adı eşleşmeyen GA4 / Adjust verisi kampanyanın "(eşleşmeyen ad group)" satırında gösteriliyor.');
+  if (adF) out.warnings.push('Ad set / ad filtresi açık: GA4 satışları reklama bağlanabildiği kadarıyla sayılır, bağlanamayan GA4 verisi dahil edilmez (' + agStart + ' öncesinde GA4 reklam kırılımı yok).');
   out.unmatched = Object.keys(unmatched).map(function (k) { return unmatched[k]; })
     .sort(function (a, b) { return b.sessions - a.sessions; }).slice(0, 30);
   out.ms = Date.now() - t0;
@@ -388,4 +478,54 @@ function r_pickFn_(f) {
   var set = {};
   pk.keys.forEach(function (k) { set[String(k)] = 1; });
   return function (o) { return !!set[pk.fields.map(function (fl) { return String(o[fl] == null ? '' : o[fl]); }).join('|')]; };
+}
+
+/**
+ * Ad seviyesindeki satırlar için kreatif görselleri: { "platform|ad_id": {p,id,n,th,im,vi,pv,pl,ti,bo,ty,note} }
+ *  Meta: Kreatifler sayfası (günlük senkron). Google Ads: reklamın ad group'undaki (PMax'ta asset group) en çok gösterim alan görsel / video varlığı.
+ */
+function r_adCreatives_(ss, out, p) {
+  var ix = {}; out.columns.forEach(function (c, i) { ix[c.k] = i; });
+  if (ix.platform == null || ix.ad_id == null) return {};
+  var want = {}, wantG = {};
+  out.rows.slice(0, 3000).forEach(function (r) {
+    var pl = r[ix.platform], id = String(r[ix.ad_id] || '');
+    if (!id) return;
+    want[pl + '|' + id] = r;
+    if (pl === 'Google Ads') { wantG[id] = 1; if (ix.adgroup_id != null && r[ix.adgroup_id]) wantG[String(r[ix.adgroup_id])] = 1; }
+  });
+  var res = {}, meta = cr_meta_(ss);
+  Object.keys(want).forEach(function (k) {
+    var m = meta[k]; if (!m || k.indexOf('Meta|') !== 0) return;
+    if (!m.th && !m.im && !m.vi) return;
+    res[k] = { p: 'Meta', id: k.slice(5), th: m.th || m.im, im: m.im, vi: m.vi, pv: m.pv, pl: m.pl, ti: m.ti, bo: m.bo, ty: m.ty };
+  });
+  if (Object.keys(wantG).length) {
+    var best = {};
+    var aR = function (r, ix2) {
+      var cont = String(r[ix2.container_id] || ''); if (!wantG[cont]) return;
+      var ty = String(r[ix2.asset_type] || ''), ft = String(r[ix2.field_type] || '');
+      if ((ty !== 'IMAGE' && ty !== 'YOUTUBE_VIDEO') || /LOGO/i.test(ft)) return;
+      var yt = String(r[ix2.youtube_id] || ''), img = String(r[ix2.image_url] || '');
+      if (!yt && !img) return;
+      var aid = String(r[ix2.asset_id] || ''), b = best[cont] = best[cont] || {};
+      var x = b[aid] = b[aid] || { i: 0, yt: yt, img: img, n: String(r[ix2.asset_name] || ''), ft: ft };
+      x.i += +r[ix2.impressions] || 0;
+    };
+    q_readShards_(ss, 'gads_asset', p.from, p.to, aR);
+    q_readShards_(ss, 'gads_asset_2', p.from, p.to, aR);
+    var pick = function (cont) {
+      var b = best[cont]; if (!b) return null;
+      var top = null; Object.keys(b).forEach(function (a) { if (!top || b[a].i > top.i) top = b[a]; });
+      return top;
+    };
+    Object.keys(want).forEach(function (k) {
+      if (k.indexOf('Google Ads|') !== 0) return;
+      var r = want[k], id = k.slice(11), t = pick(id) || (ix.adgroup_id != null ? pick(String(r[ix.adgroup_id] || '')) : null);
+      if (!t) return;
+      res[k] = { p: 'Google Ads', id: id, th: t.yt ? 'https://i.ytimg.com/vi/' + t.yt + '/hqdefault.jpg' : t.img, im: t.img, vi: t.yt,
+        pv: t.yt ? 'https://youtu.be/' + t.yt : t.img, ti: t.n, ty: t.ft, note: pick(id) ? '' : 'Ad group\'un en çok gösterim alan görseli' };
+    });
+  }
+  return res;
 }

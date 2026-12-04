@@ -128,3 +128,31 @@ function shareRoot_(ss) {
   p.setProperty('SHARED_WITH', key);
   sh_log_(ss, 'share', 'INFO', 'Rapor klasörü paylaşıldı (düzenleyen): ' + key);
 }
+
+/**
+ * Brand.js > ACCOUNTS sonradan değiştiyse (yeni hesap eklendiyse) eksik hesapları Config > Accounts'a ekler.
+ * Sadece Brand.js'teki liste değişince bir kez çalışır; Config'te pasife alınan hesaplara dokunmaz.
+ */
+function sh_seedBrandAccounts_(ss) {
+  var pp = PropertiesService.getScriptProperties();
+  var sig = SEED_ACCOUNTS.map(function (a) { return a[0] + '|' + String(a[3]).replace(/^act_/, ''); }).join(',');
+  if (pp.getProperty('SEED_ACCOUNTS_SIG') === sig) return 0;
+  var have = {};
+  sh_accounts_(ss).forEach(function (a) { have[a.platform + '|' + a.id] = 1; });
+  var sh = sh_sheet_(ss, SHEET_NAMES.accounts), added = [], srcs = {};
+  SEED_ACCOUNTS.forEach(function (a) {
+    var id = String(a[3]).replace(/^act_/, '');
+    if (have[a[0] + '|' + id]) return;
+    var row = sh.getLastRow() + 1;
+    sh.getRange(row, 5).setNumberFormat('@');
+    sh.getRange(row, 1, 1, ACCOUNT_HEADER.length).setValues([[a[0], a[1], COUNTRIES[a[1]] ? COUNTRIES[a[1]].tr : '', a[2], id, a[4], true, '', '', a[5] || '']]);
+    try { sh.getRange(row, 7).insertCheckboxes(); sh.getRange(row, 7).setValue(true); } catch (e) {}
+    added.push(a[0] + ' ' + a[2] + ' (' + id + ')');
+    var src = a[0] === 'Meta' ? 'meta' : Object.keys(EXT_SOURCES).filter(function (k) { return EXT_SOURCES[k] === a[0]; })[0];
+    if (src) srcs[src] = 1;
+  });
+  if (Object.keys(srcs).length) enqueueBackfill_(ss, Object.keys(srcs));
+  pp.setProperty('SEED_ACCOUNTS_SIG', sig);
+  if (added.length) sh_log_(ss, 'setup', 'INFO', 'Brand.js\'ten yeni hesap eklendi: ' + added.join(', '));
+  return added.length;
+}

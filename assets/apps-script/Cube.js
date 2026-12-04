@@ -14,10 +14,11 @@ var QCACHE_TTL = 6 * 3600;       // sn
 // Küp satırı: [date, campIdx, spend, spend_usd, clicks, impressions, installs,
 //              ga_sessions, ga_purchases, ga_revenue_usd, adj_sessions, adj_purchases, adj_revenue_usd, adj_installs,
 //              adj_c_purchases, adj_c_revenue_usd,   (Adjust 0W cohort)
-//              sis_impr, sis_elig, sis_lost_budget, sis_lost_rank, sis_top, sis_abs_top]   (Google Search gösterim payı, toplanabilir)
+//              sis_impr, sis_elig, sis_lost_budget, sis_lost_rank, sis_top, sis_abs_top,   (Google Search gösterim payı, toplanabilir)
+//              ga_newcust]   (GA4 'New Customer' olayı, ga4_nc)
 var CUBE_SUM_KEYS = ['spend', 'spend_usd', 'clicks', 'impressions', 'installs',
   'ga_sessions', 'ga_purchases', 'ga_revenue_usd', 'adj_sessions', 'adj_purchases', 'adj_revenue_usd', 'adj_installs', 'adj_c_purchases', 'adj_c_revenue_usd',
-  'sis_impr', 'sis_elig', 'sis_lost_budget', 'sis_lost_rank', 'sis_top', 'sis_abs_top'];
+  'sis_impr', 'sis_elig', 'sis_lost_budget', 'sis_lost_rank', 'sis_top', 'sis_abs_top', 'ga_newcust'];
 
 /* Organik / Direct: reklam dışı trafik mecra kırılımında ayrı bir "mecra" olarak gösterilir.
    Web = GA4 (ga4_web) organik kanalları, App = Adjust'ta kampanyası olmayan (Organic) trafik. Harcaması yoktur. */
@@ -28,6 +29,13 @@ function org_acct_(ss) {
   var code = (g && g.code) || Object.keys((typeof BRAND !== 'undefined' && BRAND.MARKETS) || { TR: 1 })[0];
   return { platform: ORG_PLATFORM, id: 'organic', code: code, name: ORG_PLATFORM, tip: 'Organik', active: true, currency: '' };
 }
+/* Diğer: GA4'te reklam mecralarına ve Organik / Direct'e bağlanamayan kalan trafik (site toplamına tamamlar). Detaya inilmez. */
+var OTH_PLATFORM = 'Diğer';
+function oth_acct_(ss) {
+  var o = org_acct_(ss);
+  return { platform: OTH_PLATFORM, id: 'other', code: o.code, name: 'Diğer (eşleşmeyen trafik)', tip: 'Diğer', active: true, currency: '' };
+}
+function oth_enabled_(ss) { return sh_accounts_(ss, 'GA4').some(function (a) { return a.active; }); }
 function org_enabled_(ss) {
   return sh_accounts_(ss, 'GA4').some(function (a) { return a.active; }) || !!String(sh_settings_(ss).ADJUST_APP_TOKENS || '').trim();
 }
@@ -50,7 +58,7 @@ function cube_build_(ss) {
   function row(date, ci) {
     var k = date + '|' + ci;
     var r = rows[k];
-    if (!r) { r = rows[k] = [date, ci, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; nRows++; }
+    if (!r) { r = rows[k] = [date, ci, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; nRows++; }
     return r;
   }
   // 1) platform
@@ -182,6 +190,61 @@ function cube_build_(ss) {
       rr[9] += rate && ix.purchaseRevenue != null ? (+r[ix.purchaseRevenue] || 0) / rate : 0;
     });
   } catch (e) { sh_log_(ss, 'cube', 'WARN', 'organik web: ' + (e.message || e)); }
+
+  // Diğer · Web: GA4 site toplamı (tüm kanallar) − rapordaki tüm satırların GA4 değerleri; kalan gün bazında "Diğer"e yazılır
+  try {
+    if (oth_enabled_(ss)) {
+      var tot = {}, got = {}, gcur2 = {}, curD = 'TRY';
+      sh_accounts_(ss, 'GA4').forEach(function (a) { gcur2[a.id] = a.currency || 'TRY'; });
+      q_readShards_(ss, 'ga4_web', from, to, function (r, ix) {
+        var cur = gcur2[String(r[1])] || 'TRY', rate = perUsd(r[0], cur); curD = cur;
+        var t = tot[r[0]] || (tot[r[0]] = [0, 0, 0]);
+        t[0] += ix.sessions != null ? +r[ix.sessions] || 0 : 0;
+        t[1] += ix.ecommercePurchases != null ? +r[ix.ecommercePurchases] || 0 : 0;
+        t[2] += rate && ix.purchaseRevenue != null ? (+r[ix.purchaseRevenue] || 0) / rate : 0;
+      });
+      for (var rk in rows) { var x = rows[rk], g = got[x[0]] || (got[x[0]] = [0, 0, 0]); g[0] += x[7]; g[1] += x[8]; g[2] += x[9]; }
+      var oci = null;
+      Object.keys(tot).forEach(function (d) {
+        var t = tot[d], g = got[d] || [0, 0, 0];
+        var ds = Math.max(0, t[0] - g[0]), dp = Math.max(0, t[1] - g[1]), dr = Math.max(0, t[2] - g[2]);
+        if (!ds && !dp && !dr) return;
+        if (oci == null) oci = camp(OTH_PLATFORM, 'other', 'web-other', 'Diğer (eşleşmeyen trafik)', curD);
+        var rr = row(d, oci); rr[7] += ds; rr[8] += dp; rr[9] += dr;
+      });
+    }
+  } catch (e) { sh_log_(ss, 'cube', 'WARN', 'diğer web: ' + (e.message || e)); }
+  // Yeni müşteri (ga4_nc): kampanya adı → kampanya (GA4 oturumlarıyla aynı kurallar), organik kanal → Organik / Direct, kalan → Diğer
+  try {
+    var orgCh2 = String(s.ORGANIC_CHANNELS || ORG_CHANNELS_DEF).split(',').map(function (x) { return x.trim(); }).filter(String);
+    var ncTot = {}, ncGot = {}, gcur3 = {};
+    sh_accounts_(ss, 'GA4').forEach(function (a) { gcur3[a.id] = a.currency || 'TRY'; });
+    q_readShards_(ss, 'ga4_nc', from, to, function (r, ix) {
+      var n = +r[ix.new_customers] || 0;
+      if (!n) return;
+      ncTot[r[0]] = (ncTot[r[0]] || 0) + n;
+      var name = String(r[ix.campaign] || ''), ch = String(r[ix.channel] || ''), sm = String(r[ix.source_medium] || ''), ci = null;
+      if (!/^\((organic|direct|referral|not set|none)\)$/i.test(name)) {
+        var id = r_cid_(name);
+        ci = id && byId[id] != null ? byId[id] : r_ckLookup_(byKey, name);
+        if (ci == null) ci = mapLookup('GA4', name);
+        if (ci == null) { var spl = smPlatform(sm); if (spl) { var uc = unmatchedCamp(spl); if (uc >= 0) ci = uc; } }
+      }
+      if (ci == null && orgCh2.indexOf(ch) >= 0) ci = camp(ORG_PLATFORM, 'organic', 'web-' + ch.toLowerCase().replace(/\s+/g, '-'), 'Web · ' + ch, gcur3[String(r[1])] || 'TRY');
+      if (ci == null) return; // Diğer'e kalan olarak gider
+      row(r[0], ci)[22] += n;
+      ncGot[r[0]] = (ncGot[r[0]] || 0) + n;
+    });
+    if (oth_enabled_(ss)) {
+      var oci2 = null;
+      Object.keys(ncTot).forEach(function (d) {
+        var rest = Math.max(0, ncTot[d] - (ncGot[d] || 0));
+        if (!rest) return;
+        if (oci2 == null) oci2 = camp(OTH_PLATFORM, 'other', 'web-other', 'Diğer (eşleşmeyen trafik)', 'TRY');
+        row(d, oci2)[22] += rest;
+      });
+    }
+  } catch (e) { sh_log_(ss, 'cube', 'WARN', 'yeni müşteri: ' + (e.message || e)); }
   var list = [];
   for (var k in rows) list.push(rows[k].map(function (v, i) { return i > 1 && typeof v === 'number' ? Math.round(v * 100) / 100 : v; }));
   var um = Object.keys(unmatched).map(function (k) { return unmatched[k]; });
@@ -271,11 +334,12 @@ function q_reportCube_(ss, p, cube) {
   var inc = q_regex_(f.campInc), exc = q_regex_(f.campExc), kindFn = q_kindFn_(f);
   var eq = f.eq || {};
   var pickFn = r_pickFn_(f);
+  var cgf = cg_fn_(cg_rules_(ss));
 
   // kampanya boyutlarını bir kez hesapla (filtre dışı = null)
-  var orgA = org_acct_(ss);
+  var orgA = org_acct_(ss), othA = oth_acct_(ss);
   var dims = cube.camps.map(function (c) {
-    var a = acc[c[0] + '|' + c[1]] || (c[0] === ORG_PLATFORM ? orgA : null);
+    var a = acc[c[0] + '|' + c[1]] || (c[0] === ORG_PLATFORM ? orgA : c[0] === OTH_PLATFORM ? othA : null);
     if (!a || !a.active) return null;
     if (plat && !plat[c[0]]) return null;
     if (cset && !cset[a.code]) return null;
@@ -283,8 +347,8 @@ function q_reportCube_(ss, p, cube) {
     if (tips && !tips.some(function (t) { return a.tip.indexOf(t) >= 0; })) return null;
     if (inc && !inc.test(c[3])) return null;
     if (exc && exc.test(c[3])) return null;
-    if (kindFn && c[0] !== ORG_PLATFORM && !kindFn(c[3])) return null;
-    var d = { platform: c[0], country: a.code, tip: a.tip, kgroup: q_kindOf_(c[3], c[0]), account_name: a.name, account_id: c[1], campaign_id: c[2], campaign_name: c[3], currency: c[4] };
+    if (kindFn && c[0] !== ORG_PLATFORM && c[0] !== OTH_PLATFORM && !kindFn(c[3])) return null;
+    var d = { platform: c[0], country: a.code, tip: a.tip, kgroup: q_kindOf_(c[3], c[0]), camp_group: cgf(c[0], c[3]), account_name: a.name, account_id: c[1], campaign_id: c[2], campaign_name: c[3], currency: c[4] };
     for (var k in eq) if (eq[k] !== '' && eq[k] != null && String(d[k]) !== String(eq[k])) return null;
     if (pickFn && !pickFn(d)) return null;
     return d;
@@ -297,12 +361,12 @@ function q_reportCube_(ss, p, cube) {
     var d = dims[r[1]];
     if (!d) continue;
     agg.add({
-      date: r[0], platform: d.platform, country: d.country, tip: d.tip, kgroup: d.kgroup, account_name: d.account_name, account_id: d.account_id,
+      date: r[0], platform: d.platform, country: d.country, tip: d.tip, kgroup: d.kgroup, camp_group: d.camp_group, account_name: d.account_name, account_id: d.account_id,
       campaign_name: d.campaign_name, campaign_id: d.campaign_id, currency: d.currency,
       spend: r[2], spend_usd: r[3], clicks: r[4], impressions: r[5], installs: r[6],
       ga_sessions: r[7], ga_purchases: r[8], ga_revenue_usd: r[9],
       adj_sessions: r[10], adj_purchases: r[11], adj_revenue_usd: r[12], adj_installs: r[13], adj_c_purchases: r[14] || 0, adj_c_revenue_usd: r[15] || 0,
-      sis_impr: r[16] || 0, sis_elig: r[17] || 0, sis_lost_budget: r[18] || 0, sis_lost_rank: r[19] || 0, sis_top: r[20] || 0, sis_abs_top: r[21] || 0
+      sis_impr: r[16] || 0, sis_elig: r[17] || 0, sis_lost_budget: r[18] || 0, sis_lost_rank: r[19] || 0, sis_top: r[20] || 0, sis_abs_top: r[21] || 0, ga_newcust: r[22] || 0
     });
   }
   var out = r_build_(agg, groupFields, p.grain, metrics);
@@ -330,7 +394,7 @@ function q_reportCube_(ss, p, cube) {
 
 function qcache_key_(p) {
   var v = PropertiesService.getScriptProperties().getProperty('CUBE_BUILT_AT') || '';
-  var d = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(p) + '|' + v);
+  var d = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(p) + '|' + v + '|' + cg_ver_());
   return 'q' + Utilities.base64EncodeWebSafe(d).replace(/=+$/, '');
 }
 

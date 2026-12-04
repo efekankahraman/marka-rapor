@@ -21,6 +21,14 @@ var BRAND = {
   SHARE_WITH: [],
   // Misafir (marka ekibi) e-postaları: rapora mail kodu ile girer. Sonra Config > Settings > GUEST_EMAILS'ten yönetilir
   GUEST_EMAILS: [],
+  // Durum > "Mecra raporu yükle" ile Excel / CSV yükleyebilecek hesaplar (adminler zaten yükleyebilir). Sonra Config > Settings > UPLOAD_EMAILS
+  UPLOAD_EMAILS: [],
+  // Markanın uygulaması yoksa false: Adjust metrikleri (CPI, install, cohort, Adjust kolonları), App sekmesi ve Durum'daki Adjust alanları kalkar
+  APP_ENABLED: true,
+  // Sekme görünürlüğü: all = herkes, agency = sadece ajans (ana link), admin = sadece Durum adminleri, off = kapalı.
+  // Anahtarlar: summary (Haftalık Yönetici Özeti), web, app, creative, cpas, targets, groups (Kampanya Grupları).
+  // Sonra Durum > "Sekme görünürlüğü"nden değiştirilir. Rapor sekmesi her zaman açıktır.
+  TAB_VISIBILITY: { summary: 'all', web: 'all', app: 'all', creative: 'all', cpas: 'all', targets: 'all', groups: 'all' },
   // Giriş kodu mailinin gönderen adı
   OTP_SENDER_NAME: 'SEM - Rapor - Güvenlik Sistemi',
 
@@ -89,8 +97,6 @@ var BRAND = {
   BING_PUSH_KEY: '',
 
   // CPAS / Collaborative Ads hesapları (Meta hesap ID'leri): ana rapora girmez, sadece kendi sekmesinde görünür. Yoksa []
-  // Kapalı başlayacak sekmeler: 'web', 'app', 'creative', 'targets'. Sonra Durum > Sekmeler'den açılıp kapatılır
-  HIDDEN_TABS: [],
   CPAS_ACCOUNTS: [],
   // CPAS sekmesinin adı (iş ortağına göre: 'Trendyol CPAS', 'Hepsiburada CPAS'…). CPAS_ACCOUNTS boşsa sekme hiç görünmez
   CPAS_LABEL: 'Trendyol CPAS',

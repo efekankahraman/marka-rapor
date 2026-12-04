@@ -7,13 +7,18 @@ description: Bir marka için Google Ads, Meta, GA4, Adjust ve diğer reklam plat
 
 Bu skill, bir markanın reklam verisini tek ekranda toplayan **web raporunu** kurar:
 - **Veri kaynakları:** Google Ads (MCC script'i), Meta (Marketing API), GA4 (web), Adjust (app), TikTok, Microsoft Ads (script), Yandex Direct, RTB House, Criteo, Yango Ads ve API'si olmayanlar için Manuel Veri sayfası. GA4 ve Adjust kampanya / ad group adıyla, olmazsa kaynak / araçla reklam verisine bağlanır.
-- **Sekmeler:** Rapor (reklam performansı), Web (GA4), App (Adjust), Kreatif (tüm mecraların kreatifleri ve metinleri), CPAS (isteğe bağlı), Hedefler, Durum (admin).
+- **Sekmeler:** Haftalık Yönetici Özeti (açılış sekmesi; her pazartesi PDF maili), Rapor (reklam performansı), Web (GA4), App (Adjust), Kreatif (tüm mecraların kreatifleri ve metinleri, satışlar GA4'ten), CPAS (isteğe bağlı), Hedefler, Kampanya Grupları, Durum (admin).
 - **Özellikler:**
   - Seviye kırılımı (toplam → ülke → platform → hesap → kampanya → ad group → ad).
   - Önceki dönemle / geçen yılla karşılaştırma.
   - Kayıtlı raporlar (özel / herkese açık / kişiyle paylaşılan).
   - Düzenlenebilir KPI kartları ve formülle yeni metrik.
   - Aylık hedefler ve ilerleme kartları.
+  - Yeni müşteri ve yeni müşteri maliyeti (GA4 key event'i, kampanyaya bağlanır).
+  - Kampanya grupları ("adında x geçen kampanyalar y grubunda" kuralları, ayrı sekmede yönetilir).
+  - Filtreler: kampanya, ad set / ad group ve ad adı içerir / içermez.
+  - API'si olmayan mecralar için Excel / CSV mecra raporu yükleme (kolon eşleştirmesi onaylatılır).
+  - Sekme görünürlüğü (herkes / ajans / admin / kapalı).
   - Sheets / CSV aktarımı.
 - **Barındırma ve erişim:** Veriler raporu kuran ajans hesabının Google Drive'ında (Sheets) durur, 10 dakikada bir senkronlanır. Ücretli araç yok. Ajans hesapları ana linkten girer; marka ekibi misafir linkinden e-postasına gelen 6 haneli kodla girer.
 
@@ -58,6 +63,7 @@ Varsayımla ilerleme. AskUserQuestion ile, birbirine bağlı soruları tek turda
 4. **Erişim.**
    - Marka ekibinden rapora girecek e-postalar.
    - Durum sekmesini görecek ajans yöneticileri (kurulumu yapan hesap otomatik admin).
+   - Haftalık Yönetici Özeti PDF'i kimlere gitsin? (sonra sekmeden düzenlenir; varsayılan kapalı)
 
 **Tur 2**
 5. **Hesap listesi.** Her platform için hesap ID'leri (biçimler Brand.js > ACCOUNTS açıklamasında); her biri için ad, ülke kodu ve tip (Performans / Branding).
@@ -73,7 +79,10 @@ Varsayımla ilerleme. AskUserQuestion ile, birbirine bağlı soruları tek turda
    - Tüm pazarlar tek property'de mi? Öyleyse "global" property olur ve ad group seviyesini açar. Tek pazar + tek property ise de onu global yap.
    - Raporu kuracak ajans hesabının erişimi var mı? Yoksa erişimi olan hesap hangisi? O zaman köprü script'i kurulur ve o hesap `SHARE_WITH`'e yazılır.
 9. **Adjust** (seçildiyse): Adjust hesap ID'si ve app token'ları. API token'ı burada alma; kullanıcı onu Durum sekmesine kendisi girer.
-10. **Başlangıç tarihi.**
+10. **Yeni müşteri ve uygulama.**
+    - GA4'te ilk siparişi işaretleyen key event var mı, adı ne? (Settings > `SUMMARY_NEWCUST_EVENT`, varsayılan "New Customer"). Yoksa yeni müşteri kolonları boş kalır.
+    - Markanın uygulaması yoksa `APP_ENABLED: false` (Adjust metrikleri ve App sekmesi kalkar).
+11. **Başlangıç tarihi.**
     - Varsayılan: 2025-01-01. Daha eski tarih backfill'i uzatır.
     - Ad group seviyesi GA4/Adjust için başlangıç: varsayılan bu yılın başı.
 
@@ -89,6 +98,7 @@ Kullanıcı bir şeyi bilmiyorsa varsayılanı kullan ve bunu açıkça söyle. 
   - Google Ads ID'si tireli yazılır. Meta ID'si `act_` öneki olmadan, sadece rakam.
   - `AGENCY_DOMAIN`: ajansın alan adı. Varsayılan `semtr.com`.
   - `GUEST_DEPLOYMENT_ID` ve `BING_PUSH_KEY`: boş bırak. `deploy.sh --init` doldurur.
+  - Özet PDF'inin başlığındaki marka logosu: `/bin/bash tools/logo-b64.sh "<logo URL>"` (SummaryLogos.js'e base64 PNG yazar; boşsa marka adı yazı olarak çıkar).
 - `apps-script/appsscript.json` içindeki `timeZone`'u Brand.js > TIMEZONE ile eşitle.
 - Doldurduğun Brand.js'i kullanıcıya özetle (pazarlar, para birimi, hesap sayıları, kaynaklar, CPAS, erişim) ve onay al.
 
@@ -131,6 +141,8 @@ Kurallar:
 ## Sonraki istekler
 
 - **Erişim ekle/çıkar:** Config > Settings > `GUEST_EMAILS`. 5 dk içinde geçerli olur.
+- **Yönetici özeti alıcıları / saati:** Haftalık Yönetici Özeti sekmesinin altındaki admin kartı (Settings > `SUMMARY_EMAILS`, `SUMMARY_ENABLED`, `SUMMARY_HOUR`). Özete ölçüm uyarısı, hedef tahmini gibi yöneticiyi tedirgin edecek yorum ekleme.
+- **Kampanya grubu:** Kampanya Grupları sekmesinden kural ekle (grup · içerir · hariç · mecra). Grup varsa raporda "Kampanya grubu" seviyesi ve kolonu çıkar.
 - **Hesap ekle/çıkar:** Config > Accounts (yeni satır ya da Aktif kutusu). Meta için Durum > "Meta backfill". Google Ads ve Microsoft Ads script'leri yeni hesabı bir sonraki saatlik çalışmada alır.
 - **Eşleşmeyen GA4 / Adjust trafiği:** Config > Eşleştirme'ye kural (Kaynak · kalıp · mecra · kampanya), sonra Durum > "Rapor önbelleğini yenile".
 - **Rapor davranışı değişikliği:** Önce Settings'te karşılığı var mı bak. Yoksa kodu değiştir; önce `references/lessons.md`'yi oku. Sonra `/bin/bash tools/deploy.sh vN`.

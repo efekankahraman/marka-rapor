@@ -98,24 +98,25 @@
   var B = null;
   var S = {
     tab: 'ads', from: '', to: '',
-    f: { platforms: [], countries: [], accounts: [], kinds: ['ecom'], campInc: { terms: [], mode: 'or' }, campExc: { terms: [], mode: 'or' } },
+    f: { platforms: [], countries: [], accounts: [], kinds: ['ecom'], campInc: { terms: [], mode: 'or' }, campExc: { terms: [], mode: 'or' },
+      agInc: { terms: [], mode: 'or' }, agExc: { terms: [], mode: 'or' }, adInc: { terms: [], mode: 'or' }, adExc: { terms: [], mode: 'or' } },
     ads: { level: 'country', grain: 'none', drill: [], pick: null, mf: [], view: null, res: null, sort: null, page: 0, ids: false, sel: {}, lastSel: null,
       groups: { ga4: false, adj: false } },
     trend: { grain: 'week', metrics: ['spend_usd'], brk: 'none', mode: 'multi', res: null }
   };
   var LEVEL_ORDER = ['total', 'country', 'platform', 'account', 'campaign', 'adgroup', 'ad'];
-  var LEVEL_LABELS = { total: 'Toplam', kgroup: 'Kampanya grubu', country: 'Ülke', platform: 'Mecra', account: 'Hesap', campaign: 'Kampanya', adgroup: 'Ad group / Ad set', ad: 'Ad' };
+  var LEVEL_LABELS = { total: 'Toplam', kgroup: 'Kampanya grubu', country: 'Ülke', platform: 'Mecra', cgroup: 'Kampanya grubu', account: 'Hesap', campaign: 'Kampanya', adgroup: 'Ad group / Ad set', ad: 'Ad' };
   var GRAINS = [['none', 'Dönemsiz'], ['day', 'Günlük'], ['week', 'Haftalık'], ['month', 'Aylık']];
   var GROUPS = [['ga4', 'GA4 Web'], ['adj', 'Adjust']];
   // Varsayılan kolon sırası (Görünüm ile kişi başına değiştirilebilir)
-  var DEFAULT_COLS = ['spend_usd', 'roas', 'margin', 'cohort_roas', 'cpi', 'cps', 'tot_purchases', 'tot_revenue_usd',
+  var DEFAULT_COLS = ['spend_usd', 'roas', 'margin', 'cohort_roas', 'cpi', 'cps', 'tot_purchases', 'tot_revenue_usd', 'ga_newcust', 'cpnc',
     'coh_purchases', 'coh_revenue_usd', 'tot_installs', 'cpc', 'ctr', 'tot_sessions', 'clicks', 'impressions',
     'search_is', 'search_lost_is_budget', 'search_lost_is_rank', 'search_top_is', 'search_abs_top_is'];
   // Google Search gösterim payı: sadece verisi olan satırlarda dolu; sonuçta hiç verisi yoksa kolon gizlenir
   var SIS_COLS = ['search_is', 'search_lost_is_budget', 'search_lost_is_rank', 'search_top_is', 'search_abs_top_is'];
   var GROUP_COLS = { ga4: ['ga_sessions', 'ga_purchases', 'ga_revenue_usd'], adj: ['adj_sessions', 'adj_purchases', 'adj_revenue_usd', 'adj_installs', 'adj_c_purchases', 'adj_c_revenue_usd'] };
   var TOT_SHORT = { tot_sessions: 'Sessions', tot_purchases: 'Purchase', tot_revenue_usd: 'Revenue', tot_installs: 'Installs' };
-  var DIM_ALL = [['platform', 'Mecra'], ['country', 'Ülke'], ['tip', 'Tip'], ['account_name', 'Hesap'], ['account_id', 'Hesap ID'], ['campaign_name', 'Kampanya'], ['campaign_id', 'Kampanya ID'],
+  var DIM_ALL = [['platform', 'Mecra'], ['country', 'Ülke'], ['tip', 'Tip'], ['camp_group', 'Kampanya grubu'], ['account_name', 'Hesap'], ['account_id', 'Hesap ID'], ['campaign_name', 'Kampanya'], ['campaign_id', 'Kampanya ID'],
     ['adgroup_name', 'Ad group / Ad set'], ['adgroup_id', 'Ad group ID'], ['ad_name', 'Ad'], ['ad_id', 'Ad ID'], ['ad_type', 'Ad tipi']];
   var VIEW = { cols: DEFAULT_COLS.slice(), dims: {}, custom: [], kpis: {}, charts: {}, kcustom: {} }, VIEWS = [], VIEW_NAME = '', VIEW_ITEM = null, VIEW_ID = '', REPORT_URL = '', REPORT_GUEST = '';
   var SERIES = ['--s1', '--s2', '--s3', '--s4', '--s5', '--s6', '--s7', '--s8'];
@@ -142,7 +143,8 @@
     search_lost_is_budget: function (m) { return div(m.sis_lost_budget, m.sis_elig); },
     search_lost_is_rank: function (m) { return div(m.sis_lost_rank, m.sis_elig); },
     search_top_is: function (m) { return div(m.sis_top, m.sis_elig); },
-    search_abs_top_is: function (m) { return div(m.sis_abs_top, m.sis_elig); }
+    search_abs_top_is: function (m) { return div(m.sis_abs_top, m.sis_elig); },
+    cpnc: function (m) { return div(m.spend_usd, m.ga_newcust); }
   };
 
   /* ================= istemci önbelleği + arka planda ön yükleme ================= */
@@ -235,6 +237,7 @@
     out.unmatched = [];
     return out;
   }
+  var TOT_ADD = { tot_sessions: 1, tot_purchases: 1, tot_revenue_usd: 1, tot_installs: 1, coh_purchases: 1, coh_revenue_usd: 1 };
   /** Satır alt kümesi için toplam satırı (toplanabilirler toplanır, türetilmişler yeniden hesaplanır). */
   function totalsFor(res, rows, metricOnly) {
     if (!res.totals) return null;
@@ -242,9 +245,15 @@
     var m = {}, curIdx = -1;
     res.columns.forEach(function (c, i) {
       if (c.k === '_cur') curIdx = i;
-      if (c.t === 'text' || c.t === 'hidden' || c.d) return;
+      if (c.t === 'text' || c.t === 'hidden') return;
+      if (c.d && !TOT_ADD[c.k]) return;
       m[c.k] = rows.reduce(function (a, r) { return a + (+r[i] || 0); }, 0);
     });
+    // tek kaynaklı raporda ham GA4 / Adjust kolonları gelmez: türetilmişler toplam kolonlarından hesaplanır
+    if (m.ga_revenue_usd == null && m.adj_revenue_usd == null && m.tot_revenue_usd != null) m.ga_revenue_usd = m.tot_revenue_usd;
+    if (m.ga_sessions == null && m.adj_sessions == null && m.tot_sessions != null) m.ga_sessions = m.tot_sessions;
+    if (m.ga_purchases == null && m.adj_purchases == null && m.tot_purchases != null) m.ga_purchases = m.tot_purchases;
+    if (m.adj_installs == null && m.tot_installs != null) m.adj_installs = m.tot_installs;
     var curs = {};
     if (curIdx >= 0) rows.forEach(function (r) { curs[r[curIdx]] = 1; });
     var one = Object.keys(curs).length === 1 ? Object.keys(curs)[0] : '';
@@ -259,7 +268,8 @@
 
   function baseParams(level, grain) {
     return { source: 'ads', from: S.from, to: S.to, level: level, grain: grain, cmp: cmpParam(),
-      filters: { platforms: S.f.platforms.slice(), countries: S.f.countries.slice(), accounts: S.f.accounts.slice(), kinds: S.f.kinds.slice(), campInc: termsRegex(S.f.campInc, false), campExc: termsRegex(S.f.campExc, true), eq: {},
+      filters: { platforms: S.f.platforms.slice(), countries: S.f.countries.slice(), accounts: S.f.accounts.slice(), kinds: S.f.kinds.slice(), campInc: termsRegex(S.f.campInc, false), campExc: termsRegex(S.f.campExc, true),
+        agInc: termsRegex(S.f.agInc, false), agExc: termsRegex(S.f.agExc, true), adInc: termsRegex(S.f.adInc, false), adExc: termsRegex(S.f.adExc, true), eq: {},
         pick: S.ads.pick ? { fields: S.ads.pick.fields, keys: S.ads.pick.keys } : null },
       dims: VIEW.dims[level] && VIEW.dims[level].length ? VIEW.dims[level].slice() : undefined };
   }
@@ -362,7 +372,11 @@
     } },
     { k: 'kinds', l: 'Kampanya grubu', type: 'multi', items: function () { var g = B.campaignGroup || {}; return [{ k: 'ecom', l: g.inLabel || 'Grup', s: 'adında "' + (g.keyword || '') + '" geçen' }, { k: 'kurumsal', l: g.outLabel || 'Diğer', s: 'adında "' + (g.keyword || '') + '" geçmeyen' }]; } },
     { k: 'campInc', l: 'Kampanya adı içerir', type: 'terms', ph: 'Kampanya adı ekle… (Enter)' },
-    { k: 'campExc', l: 'Kampanya adı içermez', type: 'terms', ph: 'Kampanya adı ekle… (Enter)' }
+    { k: 'campExc', l: 'Kampanya adı içermez', type: 'terms', ph: 'Kampanya adı ekle… (Enter)' },
+    { k: 'agInc', l: 'Ad set / ad group adı içerir', type: 'terms', ph: 'Ad set adı ekle… (Enter)' },
+    { k: 'agExc', l: 'Ad set / ad group adı içermez', type: 'terms', ph: 'Ad set adı ekle… (Enter)' },
+    { k: 'adInc', l: 'Ad adı içerir', type: 'terms', ph: 'Reklam adı ekle… (Enter)' },
+    { k: 'adExc', l: 'Ad adı içermez', type: 'terms', ph: 'Reklam adı ekle… (Enter)' }
   ];
   function fdef(k) { return FDEFS.filter(function (d) { return d.k === k; })[0]; }
   function fChipText(d) {
@@ -461,6 +475,8 @@
     // 4) serbest metin → kampanya adı içerir / içermez
     out.push({ g: 'Kampanya adı', l: 'içerir: "' + q.trim() + '"' + (S.f.campInc.terms.length ? ' (' + (S.f.campInc.mode === 'and' ? 've' : 'ya da') + ' ile eklenir)' : ''), act: function () { addTerm('campInc', q.trim()); } });
     out.push({ g: 'Kampanya adı', l: 'içermez: "' + q.trim() + '"', act: function () { addTerm('campExc', q.trim()); } });
+    out.push({ g: 'Ad set / ad group adı', l: 'içerir: "' + q.trim() + '"', act: function () { addTerm('agInc', q.trim()); } });
+    out.push({ g: 'Ad adı', l: 'içerir: "' + q.trim() + '"', act: function () { addTerm('adInc', q.trim()); } });
     return out.slice(0, 60);
   }
   function fQInit() {
@@ -594,7 +610,7 @@
   function filterMeta() {
     return { 'Tarih': S.from + ' – ' + S.to, 'Ülke': S.f.countries.join(', ') || 'Tümü', 'Mecra': S.f.platforms.join(', ') || 'Tümü',
       'Hesap': S.f.accounts.length ? S.f.accounts.length + ' hesap' : 'Tümü', 'Kampanya grubu': S.f.kinds.length === 1 ? (S.f.kinds[0] === 'ecom' ? (B.campaignGroup || {}).inLabel : (B.campaignGroup || {}).outLabel) : 'Tümü',
-      'Kampanya içerir': S.f.campInc.terms.join(S.f.campInc.mode === 'and' ? ' VE ' : ' YA DA ') || '-', 'Kampanya hariç': S.f.campExc.terms.join(S.f.campExc.mode === 'and' ? ' VE ' : ' YA DA ') || '-',
+      'Kampanya içerir': S.f.campInc.terms.join(S.f.campInc.mode === 'and' ? ' VE ' : ' YA DA ') || '-', 'Kampanya hariç': S.f.campExc.terms.join(S.f.campExc.mode === 'and' ? ' VE ' : ' YA DA ') || '-', 'Ad set içerir': S.f.agInc.terms.join(S.f.agInc.mode === 'and' ? ' VE ' : ' YA DA ') || '-', 'Ad set hariç': S.f.agExc.terms.join(S.f.agExc.mode === 'and' ? ' VE ' : ' YA DA ') || '-', 'Ad içerir': S.f.adInc.terms.join(S.f.adInc.mode === 'and' ? ' VE ' : ' YA DA ') || '-', 'Ad hariç': S.f.adExc.terms.join(S.f.adExc.mode === 'and' ? ' VE ' : ' YA DA ') || '-',
       'Seviye': LEVEL_LABELS[S.ads.level], 'Detay': S.ads.drill.map(function (d) { return d.label; }).join(' › ') || '-',
       'Seçili satır filtresi': S.ads.pick ? S.ads.pick.title : '-' };
   }
@@ -677,10 +693,20 @@
   function renderTable(el, res, st, opt) {
     opt = opt || {};
     if (!res || !res.rows.length) { el.innerHTML = '<div class="empty">Veri yok. Tarih aralığını / filtreleri kontrol edin.</div>'; return; }
-    var curIdx = -1;
-    res.columns.forEach(function (c, i) { if (c.k === '_cur') curIdx = i; });
+    var curIdx = -1, pIdx = -1;
+    res.columns.forEach(function (c, i) { if (c.k === '_cur') curIdx = i; if (c.k === 'platform') pIdx = i; });
     var cols = visibleCols(res, opt);
     var cm = cmpMap(res);
+    var crs = opt.creatives || res.creatives, cix = {};
+    if (crs) res.columns.forEach(function (c, i) { cix[c.k] = i; });
+    function adThumb(r) {
+      if (!crs || cix.platform == null || cix.ad_id == null) return '';
+      var c = crs[r[cix.platform] + '|' + r[cix.ad_id]]; if (!c) return '';
+      var g = function (k) { return cix[k] != null ? r[cix[k]] : null; };
+      var key = crReg(Object.assign({}, c, { n: g('ad_name') || c.id, c: g('campaign_name') || '', g: g('adgroup_name') || '', s: g('spend_usd'), ctr: g('ctr'), roas: g('roas') }));
+      var src = c.th || c.im;
+      return '<span class="adth" data-crk="' + esc(key) + '" title="Kreatifi aç">' + (src ? '<img referrerpolicy="no-referrer" loading="lazy" src="' + esc(src) + '" alt="">' : '') + (c.vi ? '<i>▶</i>' : '') + '</span>';
+    }
     var rows = res.rows.map(function (r, i) { return { r: r, i: i }; });
     if (st.sort) {
       var si = st.sort.i, dir = st.sort.dir;
@@ -708,7 +734,8 @@
           var v = r[cx.i];
           if (cx.c.t === 'text') {
             var txt = cx.c.k === 'country' ? countryName(v) : v;
-            if (opt.drill && opt.drill[cx.c.k] && v !== '') return '<td class="t"><a class="drill" data-r="' + x.i + '" data-k="' + cx.c.k + '" title="Detaya in">' + esc(txt) + '</a></td>';
+            if (opt.drill && opt.drill[cx.c.k] && v !== '' && !(pIdx >= 0 && r[pIdx] === 'Diğer')) return '<td class="t"><a class="drill" data-r="' + x.i + '" data-k="' + cx.c.k + '" title="Detaya in">' + esc(txt) + '</a></td>';
+            if (cx.c.k === 'ad_name' && crs) return '<td class="t adname">' + adThumb(r) + esc(txt) + '</td>';
             return '<td class="t' + (/_id$/.test(cx.c.k) ? ' id' : '') + '">' + esc(txt) + '</td>';
           }
           if (cx.c.orig && curIdx >= 0) return '<td>' + fmtCur(v, r[curIdx]) + '</td>';
@@ -822,7 +849,7 @@
       .then(function (d) { toast('Hazır: <a href="' + d.url + '" target="_blank">Google Sheets\'te aç</a>', 15000); window.open(d.url, '_blank'); })
       .catch(fail);
   }
-  var KPI_DEF = { cpas: ['spend', 'purchase_value', 'roas', 'margin', 'purchases', 'cpa', 'aov', 'link_clicks', 'ctr', 'cpc', 'cvr', 'cart_to_purchase'], ads: ['spend_usd', 'roas', 'margin', 'cohort_roas', 'cpi', 'cps', 'tot_purchases', 'tot_revenue_usd', 'coh_purchases', 'coh_revenue_usd', 'tot_installs', 'tot_sessions', 'clicks', 'impressions'], app: ['installs', 'organic_share', 'purchases', 'revenue', 'rev_per_install', 'cvr', 'ret_d1', 'ret_d7', 'ret_d30', 'avg_dau', 'arpdau', 'uninstall_rate', 'cpi', 'roas', 'margin', 'sessions'], web: ['sessions', 'totalUsers', 'eng_rate', 'ecommercePurchases', 'purchaseRevenue', 'cvr', 'aov', 'rps', 'cart_to_purchase', 'spend', 'blended_roas', 'margin'] };
+  var KPI_DEF = { cpas: ['spend', 'purchase_value', 'roas', 'margin', 'purchases', 'cpa', 'aov', 'link_clicks', 'ctr', 'cpc', 'cvr', 'cart_to_purchase'], ads: ['spend_usd', 'roas', 'margin', 'cohort_roas', 'cpi', 'cps', 'tot_purchases', 'tot_revenue_usd', 'ga_newcust', 'cpnc', 'coh_purchases', 'coh_revenue_usd', 'tot_installs', 'tot_sessions', 'clicks', 'impressions'], app: ['installs', 'organic_share', 'purchases', 'revenue', 'rev_per_install', 'cvr', 'ret_d1', 'ret_d7', 'ret_d30', 'avg_dau', 'arpdau', 'uninstall_rate', 'cpi', 'roas', 'margin', 'sessions'], web: ['sessions', 'totalUsers', 'eng_rate', 'ecommercePurchases', 'purchaseRevenue', 'cvr', 'aov', 'rps', 'cart_to_purchase', 'spend', 'blended_roas', 'margin'] };
   // e-ticaret uygulaması: önce gelir ve satış, sonra kullanım ve edinim
   KPI_DEF.app = ['revenue', 'purchases', 'aov', 'cvr', 'cart_to_purchase', 'sessions', 'avg_dau', 'arpdau', 'installs', 'cost', 'cpi', 'roas', 'margin', 'rev_per_install', 'ret_d7', 'organic_share'];
   var KTAB = 'ads';
@@ -950,8 +977,8 @@
 
   /* ================= RAPOR ================= */
   function adsOpt() {
-    return { hideIds: !S.ads.ids, groups: S.ads.groups, order: effCols(), selectable: true, onSel: selInfo,
-      drill: { kgroup: 1, country: 1, platform: 1, account_name: 1, campaign_name: 1, adgroup_name: 1 }, onDrill: drillAds };
+    return { hideIds: !S.ads.ids, groups: S.ads.groups, order: effCols(), selectable: true, onSel: selInfo, creatives: S.ads.res && S.ads.res.creatives,
+      drill: { kgroup: 1, country: 1, platform: 1, camp_group: 1, account_name: 1, campaign_name: 1, adgroup_name: 1 }, onDrill: drillAds };
   }
   function drawLevelSeg() {
     seg($('adsLevel'), LEVEL_ORDER.map(function (l) { return [l, LEVEL_LABELS[l]]; }), S.ads.level, function (v) { S.ads.level = v; loadAds(); });
@@ -967,13 +994,22 @@
   }
   /* ================= GÖRÜNÜM (kolonlar, boyutlar, özel metrikler; kişi başına kaydedilir) ================= */
   function viewClone(v) { return JSON.parse(JSON.stringify(v)); }
-  function viewSnapshot() { return { cols: VIEW.cols.slice(), dims: viewClone(VIEW.dims), custom: viewClone(VIEW.custom), kpis: viewClone(VIEW.kpis || {}), charts: viewClone(VIEW.charts || {}), kcustom: viewClone(VIEW.kcustom || {}), groups: { ga4: !!S.ads.groups.ga4, adj: !!S.ads.groups.adj }, sisv: 1 }; }
+  function viewSnapshot() { return { cols: VIEW.cols.slice(), dims: viewClone(VIEW.dims), custom: viewClone(VIEW.custom), kpis: viewClone(VIEW.kpis || {}), charts: viewClone(VIEW.charts || {}), kcustom: viewClone(VIEW.kcustom || {}), groups: { ga4: !!S.ads.groups.ga4, adj: !!S.ads.groups.adj }, nc: 1, sisv: 1 }; }
   function viewApply(v, item, reload) {
     var it = item && typeof item === 'object' ? item : null;
     VIEW = { cols: (v && v.cols && v.cols.length ? v.cols : DEFAULT_COLS).slice(), dims: (v && v.dims) || {}, custom: (v && v.custom) || [], kpis: (v && v.kpis) || {}, charts: (v && v.charts) || {}, kcustom: (v && v.kcustom) || {} };
-    if (v && v.groups) { S.ads.groups.ga4 = !!v.groups.ga4; S.ads.groups.adj = !!v.groups.adj; drawGroupChips(); }
+    if (v && v.groups) { S.ads.groups.ga4 = !!v.groups.ga4 && B.app !== false; S.ads.groups.adj = !!v.groups.adj && B.app !== false; drawGroupChips(); }
     if (v && v.cols && v.cols.length && !v.sisv) SIS_COLS.forEach(function (k) { if (VIEW.cols.indexOf(k) < 0) VIEW.cols.push(k); }); // eski kayıtlı görünümlere Search IS kolonları eklenir
     VIEW.cols = VIEW.cols.filter(function (k) { return k !== 'spend'; }); // tek para birimi: Spend (orig.) gereksiz
+    // yeni müşteri metrikleri eklenmeden önce kaydedilmiş görünümlere bir kez eklenir
+    if (!(v && v.nc) && VIEW.cols.indexOf('ga_newcust') < 0) {
+      var at = VIEW.cols.indexOf('tot_revenue_usd'); at = at < 0 ? VIEW.cols.length : at + 1;
+      VIEW.cols.splice(at, 0, 'ga_newcust', 'cpnc');
+    }
+    if (!(v && v.nc) && VIEW.kpis.ads && VIEW.kpis.ads.length && VIEW.kpis.ads.indexOf('ga_newcust') < 0) {
+      var ka = VIEW.kpis.ads.indexOf('tot_revenue_usd'); ka = ka < 0 ? VIEW.kpis.ads.length : ka + 1;
+      VIEW.kpis.ads.splice(ka, 0, 'ga_newcust', 'cpnc');
+    }
     VIEW_ITEM = it; VIEW_ID = it ? it.id : ''; VIEW_NAME = it ? it.name : (typeof item === 'string' ? item : '');
     lsSet('rpr_view', VIEW_ID);
     drawViewSel();
@@ -989,7 +1025,7 @@
       mf: viewClone(S.ads.mf || []), drill: viewClone(S.ads.drill || []), app: { dims: APPS.dims.slice(), grain: APPS.grain }, web: { dims: WEBS.dims.slice(), grain: WEBS.grain }, cmp: { on: CMP.on, mode: CMP.mode, from: CMP.from, to: CMP.to } };
   }
   function stateApply(st) {
-    if (st.f) Object.keys(st.f).forEach(function (k) { if (k in S.f) S.f[k] = viewClone(st.f[k]); });
+    if (st.f) { ['agInc', 'agExc', 'adInc', 'adExc'].forEach(function (k) { S.f[k] = { terms: [], mode: 'or' }; }); Object.keys(st.f).forEach(function (k) { if (k in S.f) S.f[k] = viewClone(st.f[k]); }); }
     if (st.rel) { S.to = B.dataEnd; S.from = addDays(S.to, -(st.rel - 1)); }
     else if (st.from && st.to) { S.from = st.from; S.to = st.to; }
     if (B.startDate && S.from < B.startDate) S.from = B.startDate;
@@ -1135,7 +1171,7 @@
         '<span class="vgrip" title="Sürükleyerek sırala">⋮⋮</span></div>';
     }).join('') + (off.length ? '<div class="vh muted small" style="margin:8px 6px 2px">Gizli</div>' : '') + off.map(function (c) {
       return '<div class="vrow off"><input type="checkbox" data-c="' + c.k + '"><span class="sp" data-c="' + c.k + '">' + esc(c.l) + (c.extra ? ' <span class="muted small">' + c.extra + '</span>' : '') + '</span></div>';
-    }).join('') + '<div class="muted small" style="padding:6px">GA4 Web / Adjust kırılımları tablonun üstündeki "Ekle" düğmeleriyle açılır.</div>';
+    }).join('') + '<div class="muted small" style="padding:6px">' + (B.app === false ? '' : 'GA4 Web / Adjust kırılımları tablonun üstündeki "Ekle" düğmeleriyle açılır.') + '</div>';
     dragSort($('vCols'), function (a, b) {
       var list = on.slice(), k = list.splice(a, 1)[0]; list.splice(b, 0, k);
       VIEW.cols = list.concat(VIEW.cols.filter(function (x) { return on.indexOf(x) < 0; }));
@@ -1154,8 +1190,8 @@
       drawAds(); drawViewModal();
     };
     // boyutlar (bu seviye)
-    var lvl = S.ads.level, max = lvl === 'ad' ? 12 : lvl === 'adgroup' ? 9 : 7;
-    var allowed = DIM_ALL.slice(0, max).filter(function (d) { return B.showCountry || d[0] !== 'country'; });
+    var lvl = S.ads.level, max = lvl === 'ad' ? 13 : lvl === 'adgroup' ? 10 : 8;
+    var allowed = DIM_ALL.slice(0, max).filter(function (d) { return (B.showCountry || d[0] !== 'country') && ((B.campGroups || []).length || d[0] !== 'camp_group'); });
     var cur = VIEW.dims[lvl] && VIEW.dims[lvl].length ? VIEW.dims[lvl] : ((S.ads.res && S.ads.res.columns.filter(function (c) { return c.t === 'text' && c.k !== 'period'; }).map(function (c) { return c.k; })) || []);
     $('vLvl').textContent = '(' + LEVEL_LABELS[lvl] + ' seviyesi' + (VIEW.dims[lvl] && VIEW.dims[lvl].length ? ', özelleştirildi' : '') + ')';
     $('vDims').innerHTML = allowed.map(function (d) {
@@ -1190,6 +1226,8 @@
     };
   }
   function drawGroupChips() {
+    $('adsGroups').classList.toggle('hidden', !GROUPS.length);
+    if (!GROUPS.length) { $('adsGroups').innerHTML = ''; return; }
     $('adsGroups').innerHTML = '<span class="muted small">Ekle:</span>' + GROUPS.map(function (g) {
       return '<button class="chip' + (S.ads.groups[g[0]] ? ' on' : '') + '" data-g="' + g[0] + '">' + (S.ads.groups[g[0]] ? '✓ ' : '+ ') + g[1] + '</button>';
     }).join('');
@@ -1211,9 +1249,9 @@
     if (c) c.onclick = function (e) { e.preventDefault(); S.ads.sel = {}; S.ads.lastSel = null; drawAds(); };
   }
   // Seçili satır filtresi: seviyeye göre satırı tanımlayan alanlar
-  var PICK_FIELDS = { country: ['country'], platform: ['country', 'platform'], account: ['platform', 'account_id'],
+  var PICK_FIELDS = { country: ['country'], platform: ['country', 'platform'], cgroup: ['camp_group'], account: ['platform', 'account_id'],
     campaign: ['platform', 'campaign_id'], adgroup: ['adgroup_id'], ad: ['ad_id'] };
-  var PICK_NAMES = { country: 'ülke', platform: 'platform', account: 'hesap', campaign: 'kampanya', adgroup: 'ad group', ad: 'ad' };
+  var PICK_NAMES = { country: 'ülke', platform: 'platform', cgroup: 'grup', account: 'hesap', campaign: 'kampanya', adgroup: 'ad group', ad: 'ad' };
   function pickSelected() {
     var res = S.ads.view, fields = PICK_FIELDS[S.ads.level];
     if (!res || !fields) return;
@@ -1221,7 +1259,7 @@
     if (!fields.every(function (f) { return idx[f] != null; })) return toast('Bu seviyede seçili satır filtresi kullanılamıyor');
     var rows = Object.keys(S.ads.sel).map(function (i) { return res.rows[+i]; });
     var keys = rows.map(function (r) { return fields.map(function (f) { return String(r[idx[f]]); }).join('|'); });
-    var nameCol = { country: 'country', platform: 'platform', account: 'account_name', campaign: 'campaign_name', adgroup: 'adgroup_name', ad: 'ad_name' }[S.ads.level];
+    var nameCol = { country: 'country', platform: 'platform', cgroup: 'camp_group', account: 'account_name', campaign: 'campaign_name', adgroup: 'adgroup_name', ad: 'ad_name' }[S.ads.level];
     var names = rows.map(function (r) {
       var v = r[idx[nameCol]];
       if (S.ads.level === 'country') return countryName(v);
@@ -1262,9 +1300,9 @@
     if (d) {
       var pc = function (a, b) { return b ? NF2.format(a / b * 100) + '%' : '—'; };
       $('unmatchedBox').classList.remove('hidden');
-      $('unmatchedSum').textContent = 'Eşleşme: GA4 oturumların ' + pc(d.ga4.matched, d.ga4.sessions) + '\'i, Adjust oturumların ' + pc(d.adj.matched, d.adj.sessions) + '\'i kampanyalarla eşleşti' + (um.length ? ' · eşleşmeyen ' + um.length + ' kampanya adı' : '');
+      $('unmatchedSum').textContent = 'Eşleşme: GA4 oturumların ' + pc(d.ga4.matched, d.ga4.sessions) + '\'i' + (B.app === false ? '' : ', Adjust oturumların ' + pc(d.adj.matched, d.adj.sessions) + '\'i') + ' kampanyalarla eşleşti' + (um.length ? ' · eşleşmeyen ' + um.length + ' kampanya adı' : '');
       $('unmatchedBody').innerHTML = (d.ga4.rows === 0 ? '<p class="warn">GA4 verisi henüz yok (köprü script\'i çekiyor olabilir).</p>' : '') +
-        (d.adj.rows === 0 ? '<p class="warn">Adjust verisi henüz yok. Durum > Adjust token / app token kontrol edilmeli.</p>' : '') +
+        (d.adj.rows === 0 && B.app !== false ? '<p class="warn">Adjust verisi henüz yok. Durum > Adjust token / app token kontrol edilmeli.</p>' : '') +
         (um.length ? '<table class="stat"><thead><tr><th class="t">Kaynak</th><th class="t">Kampanya adı (eşleşmedi)</th><th>Sessions</th><th>Purchase</th></tr></thead><tbody>' +
           um.map(function (u) { return '<tr><td class="t">' + esc(u.src) + '</td><td class="t">' + esc(u.name) + '</td><td>' + NF0.format(u.sessions) + '</td><td>' + NF0.format(u.purchases) + '</td></tr>'; }).join('') + '</tbody></table>' : '');
     } else if (!S.ads.drill.length) $('unmatchedBox').classList.add('hidden');
@@ -1325,6 +1363,7 @@
     }
     else if (key === 'country') { S.ads.drill.push({ country: v('country'), label: countryName(v('country')) }); next = 'account'; }
     else if (key === 'platform') { S.ads.drill.push({ country: v('country'), platform: v('platform'), label: (B.showCountry ? countryName(v('country')) + ' › ' : '') + v('platform') }); next = 'account'; }
+    else if (key === 'camp_group') { S.ads.drill.push({ field: 'camp_group', value: v('camp_group'), label: 'Grup: ' + v('camp_group') }); next = 'campaign'; }
     else if (key === 'account_name') { S.ads.drill.push({ field: 'account_id', value: v('account_id'), platform: v('platform'), label: v('account_name') }); next = 'campaign'; }
     else if (key === 'campaign_name') { S.ads.drill.push({ field: 'campaign_id', value: v('campaign_id'), label: v('campaign_name') }); next = 'adgroup'; }
     else if (key === 'adgroup_name') { S.ads.drill.push({ field: 'adgroup_id', value: v('adgroup_id'), label: v('adgroup_name') }); next = 'ad'; }
@@ -1511,18 +1550,124 @@
     return { columns: cols, rows: rows, totals: null };
   }
 
+  /* ================= tablo tam ekran ================= */
+  var FS_TABLES = { adsTable: 'Rapor', cpTable: 'CPAS', webTable: 'Web', appTable: 'App' };
+  function fsOpen(el) {
+    if (el.classList.contains('fs')) return;
+    var bar = document.createElement('div');
+    bar.className = 'fsbar';
+    bar.innerHTML = '<b>' + esc(FS_TABLES[el.id] || 'Tablo') + ' · tam ekran</b><button>Kapat (Esc)</button>';
+    var close = function () { el.classList.remove('fs'); document.body.classList.remove('fs-open'); bar.remove(); document.removeEventListener('keydown', onKey); };
+    var onKey = function (e) { if (e.key === 'Escape' && !document.querySelector('.crlb')) close(); };
+    bar.querySelector('button').onclick = close;
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(bar);
+    document.body.classList.add('fs-open');
+    el.classList.add('fs');
+  }
+  function initFsTables() {
+    Object.keys(FS_TABLES).forEach(function (id) {
+      var el = $(id); if (!el || el.previousElementSibling && el.previousElementSibling.classList.contains('tbfs')) return;
+      var d = document.createElement('div');
+      d.className = 'tbfs';
+      d.innerHTML = '<button title="Tabloyu tüm ekranda aç">⛶ Tam ekran</button>';
+      d.firstChild.onclick = function () { fsOpen(el); };
+      el.parentNode.insertBefore(d, el);
+    });
+  }
+
+  /* ================= executive summary ================= */
+  var SUMS = { loaded: false, monday: '' };
+  function loadSummary(monday) {
+    SUMS.loaded = true;
+    if (monday != null) SUMS.monday = monday;
+    $('sumBody').innerHTML = '<div class="empty">Özet hazırlanıyor…</div>';
+    call('apiSummary', JSON.stringify({ monday: SUMS.monday }), 'Özet hazırlanıyor…').then(function (r) {
+      $('sumBody').innerHTML = r.html;
+      $('sumWeek').innerHTML = r.weeks.map(function (w) { return '<option value="' + w.v + '"' + (w.v === r.period.from ? ' selected' : '') + '>' + esc(w.l) + '</option>'; }).join('');
+      $('sumWeek').onchange = function () { loadSummary(this.value); };
+      $('sumInfo').textContent = 'Önceki haftayla karşılaştırmalı · rakamlar rapordaki veriden';
+      if (r.cfg) {
+        $('sumAdmin').classList.remove('hidden');
+        if (!SUMS.cfgSet) { SUMS.cfgSet = true; $('sumEmails').value = r.cfg.emails; $('sumEnabled').checked = r.cfg.enabled; $('sumHour').value = r.cfg.hour || '07:30'; }
+        $('sumMsg').textContent = r.cfg.last ? 'Son otomatik gönderim: ' + r.cfg.last : '';
+      }
+    }).catch(function (e) { $('sumBody').innerHTML = '<div class="empty">' + esc(e.message || e) + '</div>'; });
+  }
+  function initSummary() {
+    $('sumPdf').onclick = function () {
+      call('apiSummaryPdf', JSON.stringify({ monday: SUMS.monday || $('sumWeek').value }), 'PDF hazırlanıyor…').then(function (r) {
+        var bin = atob(r.b64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([arr], { type: 'application/pdf' })); a.download = r.name;
+        document.body.appendChild(a); a.click(); a.remove();
+      }).catch(fail);
+    };
+    $('sumSave').onclick = function () {
+      call('apiSummarySave', JSON.stringify({ emails: $('sumEmails').value, enabled: $('sumEnabled').checked, hour: $('sumHour').value }), 'Kaydediliyor…')
+        .then(function (r) { $('sumEmails').value = r.emails; $('sumMsg').textContent = '✓ Kaydedildi'; }).catch(fail);
+    };
+    $('sumTest').onclick = function () {
+      call('apiSummarySend', JSON.stringify({ monday: SUMS.monday || $('sumWeek').value }), 'Gönderiliyor…').then(function (m) { $('sumMsg').textContent = '✓ ' + m; }).catch(fail);
+    };
+    $('sumSendAll').onclick = function () {
+      // tarayıcı onay penceresi yerine iki adımlı onay: ilk tıklamada buton "emin misin" olur, 6 sn içinde ikinci tıklama gönderir
+      var btn = this;
+      if (!btn.dataset.armed) {
+        btn.dataset.armed = '1'; btn.dataset.txt = btn.textContent; btn.textContent = 'Listeye gönderilsin mi? Onay için tekrar tıkla';
+        setTimeout(function () { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.txt; } }, 6000);
+        return;
+      }
+      delete btn.dataset.armed; btn.textContent = btn.dataset.txt;
+      call('apiSummarySend', JSON.stringify({ monday: SUMS.monday || $('sumWeek').value, all: true }), 'Gönderiliyor…').then(function (m) { $('sumMsg').textContent = '✓ ' + m; }).catch(fail);
+    };
+  }
+
+  /* ================= sekme görünürlüğü ================= */
+  var TAB_NAMES = { ads: 'Rapor', summary: 'Haftalık Yönetici Özeti', web: 'Web', app: 'App', creative: 'Kreatif', cpas: null, targets: 'Hedefler', groups: 'Kampanya Grupları' };
+  function tabNames() { var n = Object.assign({}, TAB_NAMES); if (B.app === false) n.app = null; return n; }
+  var TAB_LV = [['all', 'Herkes (ajans + marka ekibi)'], ['agency', 'Sadece ajans'], ['admin', 'Sadece adminler'], ['off', 'Kapalı']];
+  function applyTabVis() {
+    var vis = B.tabs || ['ads', 'summary', 'web', 'app', 'creative', 'cpas', 'targets', 'groups'];
+    document.querySelectorAll('#tabs button[data-tab]').forEach(function (b) {
+      var t = b.getAttribute('data-tab');
+      if (t === 'status' || t === 'ads') return;
+      b.classList.toggle('hidden', vis.indexOf(t) < 0);
+    });
+  }
+  function initTabVis() {
+    var v = B.tabVis || {}, names = Object.assign(tabNames(), { cpas: document.querySelector('#tabs button[data-tab="cpas"]') ? (B.cpasLabel || 'CPAS') : null });
+    $('tabVisBody').innerHTML = Object.keys(names).filter(function (k) { return names[k]; }).map(function (k) {
+      if (k === 'ads') return '<tr><td class="t"><b>Rapor</b></td><td class="t muted">Her zaman açık</td></tr>';
+      return '<tr><td class="t"><b>' + esc(names[k]) + '</b></td><td class="t"><select data-tv="' + k + '">' +
+        TAB_LV.map(function (o) { return '<option value="' + o[0] + '"' + ((v[k] || 'all') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></td></tr>';
+    }).join('');
+    $('btnTabVis').onclick = function () {
+      var o = { ads: 'all' };
+      $('tabVisBody').querySelectorAll('select[data-tv]').forEach(function (x) { o[x.getAttribute('data-tv')] = x.value; });
+      call('apiSaveTabs', JSON.stringify(o), 'Kaydediliyor…').then(function (r) {
+        B.tabVis = r.tabVis;
+        // adminin kendi görünümü: admin her seviyeyi görür, sadece kapalılar gizlenir
+        B.tabs = Object.keys(r.tabVis).filter(function (k) { return r.tabVis[k] !== 'off' && !(k === 'app' && B.app === false); });
+        applyTabVis(); $('tabVisMsg').textContent = '✓ ' + r.message; toast('Sekme görünürlüğü kaydedildi');
+      }).catch(fail);
+    };
+  }
+
   /* ================= DURUM (sadece admin) ================= */
   function initStatus() {
     $('tabs').classList.remove('hidden'); // herkes (ajans + marka misafirleri): Durum hariç tüm sekmeler
+    applyTabVis();
+    // Mecra raporu yükleme yetkisi olanlar Durum'u görür; admin değilse sadece yükleme kartı açılır
+    if (B.canUpload) { $('tabStatus').classList.remove('hidden'); $('upCard').classList.remove('hidden'); initUpload(); }
     if (!B.isAdmin) return;
+    $('stAdmin').classList.remove('hidden');
+    if (B.app === false) {
+      $('adjBox').classList.add('hidden'); $('btnAdjTest').classList.add('hidden');
+      var bfa = document.querySelector('[data-bf="adjust"]'); if (bfa) bfa.classList.add('hidden');
+    }
+    initTabVis();
     $('tabStatus').classList.remove('hidden');
     $('tabs').classList.remove('hidden');
-    var TABS = [['web', 'Web'], ['app', 'App'], ['creative', 'Kreatif'], ['targets', 'Hedefler']];
-    $('tabToggles').innerHTML = TABS.map(function (t) { return '<label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" data-tt="' + t[0] + '"' + ((B.hiddenTabs || []).indexOf(t[0]) < 0 ? ' checked' : '') + '> ' + t[1] + '</label>'; }).join('');
-    $('tabToggles').onchange = function () {
-      var hid = TABS.map(function (t) { return t[0]; }).filter(function (k) { return !$('tabToggles').querySelector('[data-tt="' + k + '"]').checked; });
-      call('apiSetTabs', JSON.stringify(hid), 'Kaydediliyor…').then(function () { B.hiddenTabs = hid; applyHiddenTabs(); toast('Sekmeler güncellendi'); }).catch(fail);
-    };
     $('lnkConfig').href = B.links.config; $('lnkFolder').href = B.links.folder; $('cfgUrl').value = B.links.config;
     $('guestUrl').value = B.links.guest || '';
     $('btnCopyGuest').onclick = function () { $('guestUrl').select(); document.execCommand('copy'); toast('Kopyalandı'); };
@@ -1574,7 +1719,7 @@
     call('apiStatus', undefined, 'Durum okunuyor…').then(function (st) {
       var names = { meta: 'Meta', adjust: 'Adjust', tiktok: 'TikTok', yandex: 'Yandex Direct', rtbhouse: 'RTB House', criteo: 'Criteo', yango: 'Yango Ads' };
       var h = '<table class="stat"><thead><tr><th class="t">Kaynak</th><th class="t">Bekleyen</th><th class="t">Tamamlanan</th><th class="t">Hata</th><th class="t">Son sorun</th></tr></thead><tbody>';
-      ['meta', 'adjust'].concat(EXT_KEYS).forEach(function (k) {
+      ['meta'].concat(B.app === false ? [] : ['adjust']).concat(EXT_KEYS).forEach(function (k) {
         var q = st.queue[k] || {};
         if (EXT_KEYS.indexOf(k) >= 0 && !B.secrets[k]) q = { pending: q.pending || 0, done: q.done || 0, error: q.error || 0, lastError: '⚠ Token girilmemiş.' };
         if (k === 'adjust' && !B.adjustApps) q = { pending: 0, done: 0, error: 0, lastError: '⚠ Adjust app token girilmemiş — Adjust verisi çekilemiyor. Yukarıdaki "Adjust app token(lar)" alanını doldurup Kaydet\'e basın.' };
@@ -1606,6 +1751,183 @@
         return '<tr><td class="t muted">' + esc(r[0]) + '</td><td class="t">' + esc(r[2] || r[1]) + '</td><td class="t wrap">' + esc(r[3]) + '</td><td class="t wrap muted small">' + esc(r[4]) + '</td><td class="t">' + esc(r[5]) + '</td></tr>';
       }).join('') + '</tbody></table>' : '<div class="muted">Henüz istek yok. Config dosyasındaki "Feedback" sekmesinde de tutulur.</div>';
     }).catch(function () {});
+  }
+
+  /* ================= mecra raporu yükleme (Durum, yetkili kişiler) ================= */
+  var UP = { rows: null, wb: null, file: '', an: null, map: {}, pv: null };
+  function upLib() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    return new Promise(function (res, rej) {
+      var s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      s.onload = function () { res(window.XLSX); };
+      s.onerror = function () { rej(new Error('Excel okuyucu yüklenemedi (internet bağlantısı?). Dosyayı CSV olarak kaydedip deneyin.')); };
+      document.head.appendChild(s);
+    });
+  }
+  function upPad(n) { return (n < 10 ? '0' : '') + n; }
+  /** Excel sayfası → satır dizisi (tarih hücreleri YYYY-MM-DD, sayılar sayı, diğerleri metin) */
+  function upSheetRows(X, ws) {
+    if (!ws || !ws['!ref']) return [];
+    var R = X.utils.decode_range(ws['!ref']), out = [];
+    for (var r = R.s.r; r <= R.e.r; r++) {
+      var row = [];
+      for (var c = R.s.c; c <= R.e.c; c++) {
+        var cell = ws[X.utils.encode_cell({ r: r, c: c })], v = '';
+        if (cell) {
+          if (cell.t === 'n' && cell.z && X.SSF.is_date(cell.z)) { var p = X.SSF.parse_date_code(cell.v); v = p.y + '-' + upPad(p.m) + '-' + upPad(p.d); }
+          else if (cell.t === 'd' && cell.v instanceof Date) { var d = cell.v; v = d.getFullYear() + '-' + upPad(d.getMonth() + 1) + '-' + upPad(d.getDate()); }
+          else if (cell.t === 'n') v = cell.v;
+          else v = cell.w != null && cell.t !== 's' ? String(cell.w) : String(cell.v == null ? '' : cell.v);
+        }
+        row.push(v);
+      }
+      out.push(row);
+    }
+    while (out.length && !out[out.length - 1].some(function (x) { return String(x).trim() !== ''; })) out.pop();
+    return out;
+  }
+  /** CSV: ayırıcı (; , tab |) otomatik, tırnaklı alanlar desteklenir */
+  function upCsv(text) {
+    text = text.replace(/^﻿/, '');
+    var first = text.split(/\r?\n/).slice(0, 5).join('\n'), best = ',', bn = -1;
+    [';', ',', '\t', '|'].forEach(function (d) { var n = first.split(d).length; if (n > bn) { bn = n; best = d; } });
+    var rows = [], row = [], f = '', q = false;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; continue; }
+      if (ch === '"') q = true;
+      else if (ch === best) { row.push(f); f = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+      else f += ch;
+    }
+    if (f !== '' || row.length) { row.push(f); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (x) { return String(x).trim() !== ''; }); });
+  }
+  function upReset(keepFile) {
+    ['upStep2', 'upStep3'].forEach(function (id) { $(id).classList.add('hidden'); });
+    if (!keepFile) { UP.rows = null; UP.wb = null; $('upFile').value = ''; $('upFileName').textContent = 'Dosya seçilmedi'; $('upSheetWrap').classList.add('hidden'); $('upHdrWrap').classList.add('hidden'); }
+  }
+  function initUpload() {
+    $('upFile').onchange = function () {
+      var f = $('upFile').files[0];
+      if (!f) return;
+      upReset(true); $('upMsg').textContent = '';
+      UP.file = f.name; $('upFileName').textContent = f.name + ' · ' + NF0.format(Math.round(f.size / 1024)) + ' KB';
+      var isCsv = /\.(csv|txt|tsv)$/i.test(f.name);
+      var rd = new FileReader();
+      rd.onload = function () {
+        if (isCsv) {
+          var buf = rd.result, txt = new TextDecoder('utf-8').decode(buf);
+          if (txt.indexOf('�') >= 0) { try { txt = new TextDecoder('windows-1254').decode(buf); } catch (e) {} }
+          UP.wb = null; UP.rows = upCsv(txt); $('upSheetWrap').classList.add('hidden'); upAnalyze();
+          return;
+        }
+        busy(true, 'Dosya okunuyor…');
+        upLib().then(function (X) {
+          busy(false);
+          UP.wb = X.read(new Uint8Array(rd.result), { type: 'array', cellNF: true, cellDates: false });
+          var names = UP.wb.SheetNames.filter(function (n) { var ws = UP.wb.Sheets[n]; return ws && ws['!ref']; });
+          $('upSheet').innerHTML = names.map(function (n) { return '<option>' + esc(n) + '</option>'; }).join('');
+          $('upSheetWrap').classList.toggle('hidden', names.length < 2);
+          UP.rows = upSheetRows(X, UP.wb.Sheets[names[0]]); upAnalyze();
+        }).catch(function (e) { busy(false); fail(e); });
+      };
+      rd.readAsArrayBuffer(f);
+    };
+    $('upSheet').onchange = function () { UP.rows = upSheetRows(window.XLSX, UP.wb.Sheets[$('upSheet').value]); upAnalyze(); };
+    $('upHdr').onchange = function () { upAnalyze(Math.max(0, (+$('upHdr').value || 1) - 1)); };
+    $('upCancel').onclick = function () { upReset(); };
+    $('upBack').onclick = function () { $('upStep3').classList.add('hidden'); $('upStep2').classList.remove('hidden'); $('upStep2').scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+    $('upPreviewBtn').onclick = upPreview;
+    $('upCommit').onclick = upCommit;
+    $('upList').onclick = function (e) {
+      var b = e.target.closest('button[data-up]'); if (!b) return;
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Emin misin? Tekrar tıkla'; return; }
+      call('apiUploadDelete', b.getAttribute('data-up'), 'Geri alınıyor…').then(function (r) { $('upMsg').textContent = r.message; upRenderList(r.list); QC = {}; }).catch(fail);
+    };
+  }
+  function upAnalyze(hdr) {
+    if (!UP.rows || UP.rows.length < 2) { $('upMsg').textContent = '⚠ Dosyada veri satırı bulunamadı.'; return; }
+    call('apiUploadAnalyze', JSON.stringify({ fileName: UP.file, rows: UP.rows.slice(0, 300), headerRow: hdr == null ? null : hdr }), 'Kolonlar eşleştiriliyor…').then(function (a) {
+      UP.an = a; UP.map = {};
+      Object.keys(a.map).forEach(function (k) { UP.map[k] = a.map[k]; });
+      $('upHdrWrap').classList.remove('hidden'); $('upHdr').value = a.headerRow + 1;
+      $('upPlatList').innerHTML = a.platforms.concat(a.apiPlatforms).map(function (p) { return '<option value="' + esc(p) + '">'; }).join('');
+      if (!$('upPlat').value || UP.lastFile !== UP.file) $('upPlat').value = a.platform || '';
+      UP.lastFile = UP.file;
+      $('upCur').innerHTML = a.currencies.map(function (c) { return '<option' + (c === a.currency ? ' selected' : '') + '>' + c + '</option>'; }).join('');
+      $('upTplNote').textContent = a.template ? '· Bu başlıklarla daha önce onaylanan eşleştirme uygulandı (' + a.templateAt.slice(0, 16) + ')' : '· Sistem tahmin etti; yanlış olanları değiştirin';
+      upRenderMap();
+      $('upStep2').classList.remove('hidden'); $('upStep3').classList.add('hidden');
+    }).catch(fail);
+  }
+  function upRenderMap() {
+    var a = UP.an, CONF = { 'yüksek': 'ok', 'şablon': 'ok', 'orta': 'mid', 'düşük': 'no' };
+    var opts = function (sel) {
+      return '<option value="">— Kullanma —</option>' + a.fields.map(function (f) { return '<option value="' + f.k + '"' + (sel === f.k ? ' selected' : '') + '>' + esc(f.l) + '</option>'; }).join('');
+    };
+    $('upMapBody').innerHTML = a.headers.map(function (h) {
+      var m = UP.map[h.i] || '', c = m ? (a.conf[h.i] || 'elle') : '';
+      return '<tr class="' + (m ? 'on' : 'off') + '"><td class="t"><b>' + esc(h.h) + '</b></td><td class="t muted small wrap">' + esc(h.sample.join(' · ')) + '</td>' +
+        '<td class="t"><select data-col="' + h.i + '">' + opts(m) + '</select></td>' +
+        '<td class="t">' + (c ? '<span class="pill ' + (CONF[c] || 'mid') + '">' + esc(c) + '</span>' : '') + '</td></tr>';
+    }).join('');
+    $('upMapBody').querySelectorAll('select').forEach(function (s) {
+      s.onchange = function () {
+        var col = s.getAttribute('data-col'), v = s.value;
+        if (v) Object.keys(UP.map).forEach(function (k) { if (k !== col && UP.map[k] === v) delete UP.map[k]; }); // bir metrik tek kolona
+        if (v) { UP.map[col] = v; UP.an.conf[col] = 'elle'; } else delete UP.map[col];
+        upRenderMap();
+      };
+    });
+    var platCol = Object.keys(UP.map).some(function (k) { return UP.map[k] === 'platform'; });
+    $('upPlat').disabled = platCol;
+    $('upPlatNote').textContent = platCol ? 'Mecra her satırda dosyadaki kolondan okunacak.' :
+      'Rapordaki mecra filtresinde bu adla görünür. GA4 satışları kampanya adıyla (utm_campaign) eşleşir; eşleşmezse Config > Eşleştirme\'ye kaynak / araç kuralı eklenebilir.';
+  }
+  function upPayload() {
+    return JSON.stringify({ fileName: UP.file, rows: UP.rows, headerRow: UP.an.headerRow, map: UP.map, platform: $('upPlat').value, currency: $('upCur').value });
+  }
+  var UP_L = { spend: 'Harcama', impressions: 'Gösterim', clicks: 'Tıklama', conversions: 'Dönüşüm', conv_value: 'Dönüşüm değeri', installs: 'Yükleme' };
+  function upMoney(v, cur) { return NF2.format(v) + ' ' + ({ TRY: '₺', USD: '$', EUR: '€', GBP: '£' }[cur] || cur); }
+  function upPreview() {
+    var hasPlat = Object.keys(UP.map).some(function (k) { return UP.map[k] === 'platform'; });
+    if (!hasPlat && !$('upPlat').value.trim()) { $('upPlat').focus(); return toast('Mecra adını yazın (ör. Programatik)'); }
+    call('apiUploadPreview', upPayload(), 'Dosya kontrol ediliyor…').then(function (p) {
+      UP.pv = p;
+      var s = p.summary, cur = s.currencies.length === 1 ? s.currencies[0] : $('upCur').value;
+      var h = '<div class="upsum">' + NF0.format(s.srcRows) + ' satır okundu → <b>' + NF0.format(s.rows) + '</b> kayıt (' + s.days + ' gün × ' + s.campaigns + ' kampanya) · <b>' + s.from + ' → ' + s.to + '</b></div>';
+      h += '<div class="kpis upkpis">' + s.used.map(function (k) {
+        var v = s.totals[k];
+        return '<div class="kpi"><div class="l">' + UP_L[k] + '</div><div class="v">' + (k === 'spend' || k === 'conv_value' ? upMoney(v, cur) : NF0.format(v)) + '</div></div>';
+      }).join('') + '</div>';
+      if (s.platforms.length > 1) h += '<div class="muted small">Mecralar: ' + s.platforms.map(function (x) { return esc(x.name) + ' (' + x.rows + ' kayıt, ' + upMoney(x.spend, cur) + ')'; }).join(' · ') + '</div>';
+      $('upSummary').innerHTML = h;
+      $('upWarn').classList.toggle('hidden', !p.warnings.length); $('upWarn').innerHTML = p.warnings.map(esc).join('<br>');
+      var cols = ['date', 'platform', 'campaign_name'].concat(s.used);
+      $('upSample').innerHTML = '<div class="muted small">İlk ' + p.sample.length + ' kayıt (sistemin okuduğu hâliyle):</div><table class="stat"><thead><tr>' +
+        cols.map(function (c) { return '<th class="t">' + ({ date: 'Tarih', platform: 'Mecra', campaign_name: 'Kampanya' }[c] || UP_L[c]) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        p.sample.map(function (r) { return '<tr>' + cols.map(function (c) { var v = r[c]; return '<td class="' + (typeof v === 'number' ? '' : 't') + '">' + (typeof v === 'number' ? (c === 'spend' || c === 'conv_value' ? upMoney(v, r.currency) : NF0.format(v)) : esc(v)) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table>';
+      $('upSkipped').innerHTML = p.skipped.length ? '<details><summary class="muted small">' + (p.skippedCount ? p.skippedCount + ' satır atlandı' : '') + (p.skippedCount && p.softCount ? ' · ' : '') + (p.softCount ? p.softCount + ' satırda okunamayan sayı 0 sayıldı' : '') + '</summary><div class="muted small">' +
+        p.skipped.map(function (x) { return 'Satır ' + x.row + ': ' + esc(x.reason); }).join('<br>') + '</div></details>' : '';
+      $('upStep2').classList.add('hidden'); $('upStep3').classList.remove('hidden');
+      $('upStep3').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }).catch(fail);
+  }
+  function upCommit() {
+    call('apiUploadCommit', upPayload(), 'Sisteme ekleniyor…').then(function (r) {
+      $('upMsg').textContent = '✓ ' + r.message; toast('✓ Mecra raporu eklendi');
+      upReset(); upRenderList(r.list); QC = {}; $('upHist').open = true;
+    }).catch(fail);
+  }
+  function upLoadList() { call('apiUploadList', undefined, null, true).then(function (r) { upRenderList(r.list); }).catch(function () {}); }
+  function upRenderList(list) {
+    $('upList').innerHTML = list && list.length ? '<table class="stat"><thead><tr><th class="t">Zaman</th><th class="t">Yükleyen</th><th class="t">Dosya</th><th class="t">Mecra</th><th class="t">Aralık</th><th>Kayıt</th><th>Harcama</th><th class="t">Durum</th><th></th></tr></thead><tbody>' +
+      list.map(function (u) {
+        return '<tr><td class="t muted">' + esc(u.at) + '</td><td class="t">' + esc(u.by.split('@')[0]) + '</td><td class="t wrap">' + esc(u.file) + '</td><td class="t">' + esc(u.platform) + '</td><td class="t">' + esc(u.from) + ' → ' + esc(u.to) + '</td><td>' + NF0.format(u.rows) + '</td><td>' + upMoney(u.spend, u.currency) + '</td><td class="t small">' + esc(u.status) + '</td><td>' +
+          (u.status === 'Yüklendi' ? '<button class="small" data-up="' + esc(u.id) + '">Geri al</button>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table>' : '<div class="muted">Henüz yükleme yok.</div>';
   }
 
   /* ================= geri bildirim ================= */
@@ -1737,6 +2059,8 @@
       if (t.scope === 'Toplam' ? sel.length : sel.length && sel.indexOf(t.scope) < 0) return;
       var k = t.scope + '|' + t.metric; if (seen[k]) return; seen[k] = 1; out.push({ scope: t.scope, metric: t.metric });
     });
+    // seçili aralıktaki her ayda hedef girilmemişse kart gösterilmez (eksik ay toplamı yanlış gösterir)
+    out = out.filter(function (c) { return months.every(function (m) { return tGet(m, c.scope, c.metric) != null; }); });
     var mo = {}; TGT_M.forEach(function (m, i) { mo[m[0]] = i; });
     out.sort(function (a, b) { return (a.scope === 'Toplam' ? 0 : 1) - (b.scope === 'Toplam' ? 0 : 1) || a.scope.localeCompare(b.scope, 'tr') || mo[a.metric] - mo[b.metric]; });
     return out;
@@ -1795,6 +2119,87 @@
   function loadTargets() {
     call('apiTargets', '', null, true).then(function (r) { TGT.items = r.items || []; TGT.canEdit = !!r.canEdit; loadGoals(); }).catch(function () {});
   }
+  /* ================= KAMPANYA GRUPLARI ================= */
+  var CGS = { rules: null, canEdit: false, preview: null, dirty: false, open: {} };
+  var CG_PLATS = function () { return (B.platforms || []).filter(function (p) { return p !== 'Organik / Direct' && p !== 'Diğer'; }); };
+  function openGroups() { if (!CGS.rules) cgLoad(); else cgDraw(); }
+  function cgLoad(withRules) {
+    var o = { from: S.from, to: S.to };
+    if (withRules) o.rules = cgRead();
+    return call('apiCampGroups', JSON.stringify(o), withRules ? 'Önizleme hazırlanıyor…' : 'Kampanya grupları yükleniyor…').then(function (d) {
+      if (!withRules) { CGS.rules = d.rules; CGS.dirty = false; }
+      CGS.canEdit = d.canEdit; CGS.preview = d.preview; cgDraw(withRules);
+    }).catch(fail);
+  }
+  function cgRead() {
+    return Array.prototype.map.call(document.querySelectorAll('#cgRules tr[data-i]'), function (tr) {
+      var q = function (c) { return tr.querySelector('[data-c="' + c + '"]').value.trim(); };
+      return { group: q('group'), inc: q('inc'), exc: q('exc'), platform: q('platform') };
+    });
+  }
+  function cgRow(r, i) {
+    var ro = CGS.canEdit ? '' : ' disabled';
+    return '<tr data-i="' + i + '"><td class="cgn">' + (i + 1) + '</td>' +
+      '<td><input data-c="group" value="' + esc(r.group || '') + '" placeholder="ör. Kedi"' + ro + '></td>' +
+      '<td><input data-c="inc" value="' + esc(r.inc || '') + '" placeholder="ör. cat, kedi"' + ro + '></td>' +
+      '<td><input data-c="exc" value="' + esc(r.exc || '') + '" placeholder="(opsiyonel)"' + ro + '></td>' +
+      '<td><select data-c="platform"' + ro + '><option value="">Tüm mecralar</option>' + CG_PLATS().map(function (p) { return '<option' + (p === r.platform ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select></td>' +
+      '<td class="cga">' + (CGS.canEdit ? '<button class="ghost sm" data-a="up" title="Yukarı">↑</button><button class="ghost sm" data-a="down" title="Aşağı">↓</button><button class="ghost sm" data-a="del" title="Sil">×</button>' : '') + '</td></tr>';
+  }
+  function cgDraw(previewOnly) {
+    if (!previewOnly) {
+      var rules = CGS.rules || [];
+      $('cgRules').innerHTML = '<tr><th>#</th><th>Grup adı</th><th>Kampanya adında geçen</th><th>Hariç tut</th><th>Mecra</th><th></th></tr>' +
+        (rules.length ? rules : [{}]).map(cgRow).join('');
+      $('cgAdd').classList.toggle('hidden', !CGS.canEdit);
+      $('cgSave').classList.toggle('hidden', !CGS.canEdit);
+      $('cgPrev').classList.toggle('hidden', !CGS.canEdit);
+    }
+    var pv = CGS.preview || { groups: [] }, G = pv.groups || [];
+    $('cgRange').textContent = pv.from ? '(' + pv.from + ' – ' + pv.to + ', harcaması ya da satışı olan kampanyalar)' : '';
+    $('cgOut').innerHTML = G.length ? '<table class="cgt"><tr><th>Grup</th><th>Kampanya</th><th>Harcama</th><th>Satış tutarı</th><th>Satış</th><th>ROAS</th><th></th></tr>' +
+      G.map(function (g, i) {
+        var none = g.name === 'Grupsuz', op = CGS.open[g.name];
+        return '<tr class="cgg' + (none ? ' none' : '') + '"><td><b>' + esc(g.name) + '</b>' + (none ? ' <span class="muted small">hiçbir kurala uymayan</span>' : '') + '</td><td>' + NF0.format(g.n) + '</td><td>' + fmt(g.spend, 'usd') + '</td><td>' + fmt(g.revenue, 'usd') + '</td><td>' + fmt(g.purchases, 'int') + '</td><td>' + fmt(g.roas, 'x') + '</td>' +
+          '<td><a href="#" data-g="' + i + '">' + (op ? 'kampanyaları gizle' : 'kampanyaları gör') + '</a></td></tr>' +
+          (op ? g.camps.map(function (c) { return '<tr class="cgc"><td colspan="2">' + esc(c.name) + ' <span class="muted small">' + esc(c.platform) + '</span></td><td>' + fmt(c.spend, 'usd') + '</td><td>' + fmt(c.revenue, 'usd') + '</td><td colspan="3"></td></tr>'; }).join('') : '');
+      }).join('') + '</table>' : '<p class="muted">Bu tarih aralığında harcaması olan kampanya yok.</p>';
+    $('cgOut').onclick = function (e) {
+      var a = e.target.closest('a[data-g]'); if (!a) return; e.preventDefault();
+      var g = G[+a.getAttribute('data-g')]; CGS.open[g.name] = !CGS.open[g.name]; cgDraw(true);
+    };
+    $('cgMsg').textContent = CGS.dirty ? 'Kaydedilmemiş değişiklik var. Önizleme kaydedilmemiş kurallarla.' : '';
+    if (previewOnly) return;
+    $('cgRules').oninput = $('cgRules').onchange = function () { CGS.dirty = true; $('cgMsg').textContent = 'Kaydedilmemiş değişiklik var.'; };
+    $('cgRules').onclick = function (e) {
+      var b = e.target.closest('button[data-a]'); if (!b) return;
+      var list = cgRead(), i = +b.closest('tr').getAttribute('data-i'), a = b.getAttribute('data-a');
+      if (a === 'del') list.splice(i, 1);
+      if (a === 'up' && i > 0) list.splice(i - 1, 0, list.splice(i, 1)[0]);
+      if (a === 'down' && i < list.length - 1) list.splice(i + 1, 0, list.splice(i, 1)[0]);
+      CGS.rules = list; CGS.dirty = true; cgDraw();
+    };
+    $('cgAdd').onclick = function () { CGS.rules = cgRead().concat([{}]); CGS.dirty = true; cgDraw(); var ins = document.querySelectorAll('#cgRules input[data-c="group"]'); if (ins.length) ins[ins.length - 1].focus(); };
+    $('cgPrev').onclick = function () { CGS.rules = cgRead(); cgLoad(true); };
+    $('cgSave').onclick = function () {
+      var rules = cgRead().filter(function (r) { return r.group || r.inc; });
+      var bad = rules.filter(function (r) { return !r.group || !r.inc; });
+      if (bad.length) return toast('Her kuralda grup adı ve kampanya adında geçen ifade dolu olmalı.');
+      call('apiSaveCampGroups', JSON.stringify({ rules: rules, from: S.from, to: S.to }), 'Kaydediliyor…').then(function (d) {
+        var had = (B.campGroups || []).length;
+        CGS.rules = d.rules; CGS.preview = d.preview; CGS.dirty = false;
+        var names = []; d.rules.forEach(function (r) { if (names.indexOf(r.group) < 0) names.push(r.group); });
+        B.campGroups = names;
+        var pi = LEVEL_ORDER.indexOf('cgroup');
+        if (names.length && pi < 0) LEVEL_ORDER.splice(LEVEL_ORDER.indexOf('platform') + 1, 0, 'cgroup');
+        if (!names.length && pi >= 0) { LEVEL_ORDER.splice(pi, 1); if (S.ads.level === 'cgroup') S.ads.level = 'platform'; }
+        if (!!had !== !!names.length) drawLevelSeg();
+        S.ads.res = null; prefetchQ = []; QC = {};
+        cgDraw(); toast('Kampanya grupları kaydedildi. Rapor yeni gruplarla açılacak.');
+      }).catch(fail);
+    };
+  }
+
   function openTargets() {
     document.querySelectorAll('.tsym').forEach(function (x) { x.textContent = SYM(); });
     $('tScope').innerHTML = ['Toplam'].concat(B.platforms || []).map(function (p) { return '<option value="' + esc(p) + '">' + esc(p === 'Toplam' ? 'Toplam (tüm mecralar)' : p) + '</option>'; }).join('');
@@ -1855,12 +2260,18 @@
     $('crSort').onchange = function () { CRS.sort = this.value; CRS.n = 60; drawCreative(); };
     var tq = null; $('crQ').oninput = function () { var v = this.value; clearTimeout(tq); tq = setTimeout(function () { CRS.q = v.toLowerCase().trim(); CRS.n = 60; drawCreative(); }, 200); };
     $('crMore').onclick = function () { CRS.n += 60; drawCreative(); };
-    $('crCsv').onclick = function () {
-      var L = crList(); if (!L.length) return;
-      var H = ['Mecra', 'Hesap', 'Kampanya', 'Reklam grubu / seti', 'Reklam', 'Ad ID', 'Durum', 'Tür', 'Harcama', 'Gösterim', 'Tıklama', 'CTR', 'CPC', 'Dönüşüm', 'Dönüşüm değeri', 'ROAS', 'CPA', 'İlk gün', 'Son gün', 'Önizleme'];
-      var rows = [H].concat(L.map(function (x) { return [x.p, x.acc, x.c, x.g, x.n, x.id, x.st || '', x.ty || '', x.s, x.i, x.k, x.ctr, x.cpc, x.cv, x.v, x.roas, x.cpa, x.f, x.l, x.pv || x.pl || '']; }));
-      downloadCsv(rows, 'kreatifler');
-    };
+    // Kreatif listesini tablo görünümüne çevirir (CSV ve Sheets aktarımı aynı veriyi kullanır)
+    function crExportView() {
+      var L = crList(); if (!L.length) return null;
+      var T = 'text', C = [['Görsel', 'img'], ['Mecra', T], ['Hesap', T], ['Kampanya', T], ['Reklam grubu / seti', T], ['Reklam', T], ['Ad ID', T], ['Durum', T], ['Tür', T],
+        ['Harcama', 'usd'], ['Gösterim', 'int'], ['Tıklama', 'int'], ['CTR', 'pct'], ['CPC', 'usd'], ['Satış (GA4)', 'num'], ['Satış tutarı (GA4)', 'usd'], ['ROAS (GA4)', 'x'], ['Satış başı maliyet', 'usd'],
+        ['İlk gün', T], ['Son gün', T], ['Önizleme', T]];
+      return { columns: C.map(function (c, i) { return { k: 'c' + i, l: c[0], t: c[1] }; }),
+        rows: L.map(function (x) { return [x.th || x.im || '', x.p, x.acc, x.c, x.g, x.n, String(x.id || ''), x.st || '', crTy(x) || x.ty || '', x.s, x.i, x.k, x.ctr, x.cpc, x.cv, x.v, x.roas, x.cpa, x.f, x.l, x.pv || x.pl || '']; }),
+        totals: null };
+    }
+    $('crCsv').onclick = function () { var v = crExportView(); if (!v) return toast('Aktarılacak kreatif yok'); downloadCsv(v, 'kreatifler'); };
+    $('crSheet').onclick = function () { var v = crExportView(); if (!v) return toast('Aktarılacak kreatif yok'); exportSheet(v, 'Kreatifler'); };
   }
   function loadCreative() {
     var my = ++crSeq; CRS.stale = false;
@@ -1901,14 +2312,16 @@
   function crOpen(x) {
     if (!x) return;
     var img = x.im || x.th, body;
+    var metaVid = x.vi && x.p === 'Meta' && /^\d+$/.test(String(x.vi));
     if (x.vi && x.p === 'Google Ads') body = '<iframe src="https://www.youtube.com/embed/' + encodeURIComponent(x.vi) + '?autoplay=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>';
+    else if (metaVid) body = '<div class="crlb-vid">' + (img ? '<img src="' + esc(img) + '" referrerpolicy="no-referrer" alt="">' : '') + '<span class="crlb-load">Video yükleniyor…</span></div>';
     else if (!img && x.hu) body = '<iframe class="crlb-html" src="' + esc(x.hu) + '" scrolling="no" style="width:' + (x.hw || 300) + 'px;height:' + (x.hh || 250) + 'px"></iframe>';
     else if (img) body = '<img src="' + esc(img) + '" referrerpolicy="no-referrer" alt="">';
     else body = '<div class="cr-text crlb-text">' + esc(x.ti || x.bo || x.n || '') + '</div>';
     var links = (x.pv ? '<a href="' + esc(x.pv) + '" target="_blank" rel="noopener">' + (x.vi && x.p === 'Meta' ? 'Videoyu izle ↗' : 'Önizleme ↗') + '</a>' : '') +
       (x.pl ? '<a href="' + esc(x.pl) + '" target="_blank" rel="noopener">Instagram ↗</a>' : '') + (img && !x.vi ? '<a href="' + esc(img) + '" target="_blank" rel="noopener">Tam boyut ↗</a>' : '');
     if (x.grp) {
-      links += '<div class="crlb-vars"><table class="stat"><thead><tr><th class="t"></th><th class="t">Varyasyon</th><th class="t">Mecra · Kampanya › Grup</th><th>Harcama</th><th>Gösterim</th><th>CTR</th><th>Dönüşüm</th><th>ROAS</th></tr></thead><tbody>' +
+      links += '<div class="crlb-vars"><table class="stat"><thead><tr><th class="t"></th><th class="t">Varyasyon</th><th class="t">Mecra · Kampanya › Grup</th><th>Harcama</th><th>Gösterim</th><th>CTR</th><th>Satış (GA4)</th><th>ROAS (GA4)</th></tr></thead><tbody>' +
         x.grp.map(function (v, i) {
           var ti = v.th || v.im;
           return '<tr data-var="' + i + '"><td class="t">' + (ti ? '<img class="cr-th" referrerpolicy="no-referrer" src="' + esc(ti) + '">' : '') + '</td><td class="t">' + esc(crSize(v)) + '<div class="muted small">' + esc(v.n || v.id) + '</div></td>' +
@@ -1930,6 +2343,24 @@
     };
     document.addEventListener('keydown', onKey);
     document.body.appendChild(el);
+    if (metaVid) {
+      var adId = String(x.ad || x.id || '').replace(/@.*/, '');
+      call('apiVideoSrc', JSON.stringify({ vid: String(x.vi), ad: /^\d+$/.test(adId) ? adId : '' }), null, true).then(function (v) {
+        var box = el.querySelector('.crlb-vid'); if (!box || !el.isConnected) return;
+        if (v.ig || v.fb) {
+          var show = function (k) {
+            var u = k === 'ig' ? v.ig : v.fb;
+            box.innerHTML = ((v.ig && v.fb) ? '<div class="crlb-pvsw"><button data-pv="ig"' + (k === 'ig' ? ' class="on"' : '') + '>Instagram</button><button data-pv="fb"' + (k === 'fb' ? ' class="on"' : '') + '>Facebook</button></div>' : '') +
+              '<iframe class="crlb-prev" src="' + esc(u) + '" style="width:' + (k === 'ig' ? 400 : 360) + 'px;height:' + (k === 'ig' ? 600 : 620) + 'px" scrolling="no" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>';
+            box.querySelectorAll('[data-pv]').forEach(function (b) { b.onclick = function (e) { e.stopPropagation(); show(b.getAttribute('data-pv')); }; });
+          };
+          show(v.ig ? 'ig' : 'fb');
+        }
+        else box.innerHTML = '<video controls autoplay playsinline' + (img || v.pic ? ' poster="' + esc(img || v.pic) + '"' : '') + ' src="' + esc(v.src) + '"></video>';
+      }).catch(function (e) {
+        var l = el.querySelector('.crlb-load'); if (l) l.textContent = 'Video burada oynatılamadı (' + (e.message || e) + ') · "Videoyu izle" linkini kullanın';
+      });
+    }
   }
   document.addEventListener('click', function (e) {
     var m = e.target.closest && e.target.closest('[data-crk]');
@@ -1978,6 +2409,7 @@
         t.s += x.s; t.i += x.i; t.k += x.k; t.cv += x.cv; t.v += x.v; t.a += x.a || 0; plats[x.p] = 1;
         if (x.f < t.f) t.f = x.f; if (x.l > t.l) t.l = x.l; if (x.act) t.act = true; if (!/AUTOMATIC/i.test(x.src || '')) auto = false;
       });
+      if (m.every(function (x) { return x.noGa; })) { t.cv = null; t.v = null; t.noGa = 1; }
       t.p = Object.keys(plats).join(' + '); t.src = auto ? 'AUTOMATICALLY_CREATED' : (rep.src || '');
       var camps = {}; m.forEach(function (x) { camps[x.c] = 1; }); if (Object.keys(camps).length > 1) t.c = Object.keys(camps).length + ' kampanya';
       return crDerive(t);
@@ -1993,7 +2425,7 @@
       : (x.hu ? crHtml(x) : '<div class="cr-text">' + esc(x.ti || x.n || x.ty || 'Reklam') + '</div>');
     var link = x.pv ? '<a href="' + esc(x.pv) + '" target="_blank" rel="noopener">Önizleme ↗</a>' : '';
     if (x.pl) link += '<a href="' + esc(x.pl) + '" target="_blank" rel="noopener">Instagram ↗</a>';
-    var cvL = x.p === 'Meta' ? 'Purchase' : 'Dönüşüm';
+    var cvL = 'Satış (GA4)';
     return '<div class="cr-card"><div class="cr-media" data-crk="' + esc(crReg(x)) + '">' + media + (x.vi ? '<span class="cr-play">▶</span>' : '') + (x.grp ? '<span class="cr-cnt">' + x.grp.length + ' varyasyon</span>' : '') + (/Google Ads/.test(x.p) && x.src ? '<span class="cr-src' + (crAuto(x) ? ' auto' : '') + '">' + (crAuto(x) ? 'Otomatik' : 'Eklenen') + '</span>' : '') +
       '<span class="cr-badge">' + esc(x.p) + (crTy(x) ? ' · ' + esc(crTy(x)) : '') + '</span>' +
       '</div>' +
@@ -2021,7 +2453,7 @@
     var res = {
       columns: [{ k: 'text', l: 'Metin', t: 'text' }, { k: 'ftype', l: 'Tür', t: 'text' }, { k: 'platform', l: 'Mecra', t: 'text' },
         { k: 'nc', l: 'Kampanya', t: 'int' }, { k: 'impressions', l: 'Gösterim', t: 'int' }, { k: 'clicks', l: 'Tıklama', t: 'int' }, { k: 'ctr', l: 'CTR', t: 'pct', d: true },
-        { k: 'spend_usd', l: 'Harcama', t: 'usd' }, { k: 'conversions', l: 'Dönüşüm', t: 'num' }, { k: 'conv_value', l: 'Değer', t: 'usd' }, { k: 'roas', l: 'ROAS', t: 'x', d: true }],
+        { k: 'spend_usd', l: 'Harcama', t: 'usd' }, { k: 'conversions', l: 'Satış (GA4)', t: 'num' }, { k: 'conv_value', l: 'Satış tutarı (GA4)', t: 'usd' }, { k: 'roas', l: 'ROAS (GA4)', t: 'x', d: true }],
       rows: T.slice(0, 5000).map(function (x) { return [x.t, crFt(x.ft), x.p, x.nc, x.i, x.k, div(x.k, x.i), x.s, x.cv, x.v, div(x.v, x.s)]; }),
       totals: [null, tot.i, tot.k, div(tot.k, tot.i), tot.s, tot.cv, tot.v, div(tot.v, tot.s)]
     };
@@ -2031,12 +2463,12 @@
   function drawCreative() {
     var res = CRS.res, L = crList();
     $('crWarn').textContent = res && res.warnings ? res.warnings.join(' · ') : '';
-    $('crNote').textContent = res ? 'Panel verisi (mecraların kendi bildirdiği dönüşüm ve değer). ' + res.active + ' aktif / ' + res.total + ' reklam bu dönemde yayında.' +
+    $('crNote').textContent = res ? 'Satış, satış tutarı ve ROAS GA4\'ten (Rapor sekmesindeki reklam eşleştirmesiyle aynı); Google Ads görsel / video varlıklarında ve metinlerde GA4 varlık bazında ölçülemediği için "–" görünür. ' + res.active + ' aktif / ' + res.total + ' reklam bu dönemde yayında.' +
       ' Meta görselleri ve durumları günde bir yenilenir' + (res.synced ? ' (son: ' + String(res.synced).slice(0, 16) + ')' : ' (ilk senkron bekleniyor)') + '. Google Ads: PMax asset grubu, Demand Gen / Display ve Search görsel uzantılarındaki her görsel ve video ayrı kart (son 7 günde gösterim alan = aktif)' + (res.gAssets ? '' : ' — yeni Google Ads script\'i kurulunca gelecek') + '. Metinler "Metinler" görünümünde.' : '';
     var T = { n: L.length, s: 0, i: 0, k: 0, cv: 0, v: 0 };
     L.forEach(function (x) { T.s += x.s; T.i += x.i; T.k += x.k; T.cv += x.cv; T.v += x.v; });
     kpis($('crKpis'), res ? { columns: [{ k: 'n', l: 'Kreatif', t: 'int' }, { k: 's', l: 'Harcama', t: 'usd' }, { k: 'i', l: 'Gösterim', t: 'int' }, { k: 'ctr', l: 'CTR', t: 'pct' },
-      { k: 'cpc', l: 'CPC', t: 'usd' }, { k: 'cv', l: 'Dönüşüm (panel)', t: 'num' }, { k: 'v', l: 'Değer (panel)', t: 'usd' }, { k: 'roas', l: 'ROAS (panel)', t: 'x' }],
+      { k: 'cpc', l: 'CPC', t: 'usd' }, { k: 'cv', l: 'Satış (GA4)', t: 'num' }, { k: 'v', l: 'Satış tutarı (GA4)', t: 'usd' }, { k: 'roas', l: 'ROAS (GA4)', t: 'x' }],
       totals: [T.n, T.s, T.i, div(T.k, T.i), div(T.s, T.k), T.cv, T.v, div(T.v, T.s)] } : null, ['n', 's', 'i', 'ctr', 'cpc', 'cv', 'v', 'roas']);
     var el = $('crGrid');
     if (!res) { el.innerHTML = ''; return; }
@@ -2050,7 +2482,7 @@
     } else {
       el.className = 'tablewrap';
       var C = [['n', 'Kreatif', 't'], ['p', 'Mecra', 't'], ['c', 'Kampanya', 't'], ['s', 'Harcama', 'usd'], ['i', 'Gösterim', 'int'], ['k', 'Tıklama', 'int'], ['ctr', 'CTR', 'pct'],
-        ['cpc', 'CPC', 'usd'], ['cv', 'Dönüşüm', 'num'], ['v', 'Değer', 'usd'], ['roas', 'ROAS', 'x'], ['cpa', 'CPA', 'usd']];
+        ['cpc', 'CPC', 'usd'], ['cv', 'Satış (GA4)', 'num'], ['v', 'Satış tutarı (GA4)', 'usd'], ['roas', 'ROAS (GA4)', 'x'], ['cpa', 'Satış başı maliyet', 'usd']];
       var rows = L.slice(0, CRS.n * 5);
       el.innerHTML = '<table class="stat cr-tbl"><thead><tr>' + C.map(function (c) { return '<th class="' + (c[2] === 't' ? 't' : '') + '" data-crs="' + c[0] + '">' + c[1] + '</th>'; }).join('') + '</tr></thead><tbody>' +
         rows.map(function (x) {
@@ -2290,14 +2722,16 @@
     if ((B.hiddenTabs || []).indexOf(t) >= 0) t = 'ads';
     S.tab = t;
     document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === t); });
-    ['ads', 'web', 'app', 'creative', 'cpas', 'targets', 'status'].forEach(function (x) { $('p-' + x).classList.toggle('hidden', x !== t); });
+    ['ads', 'summary', 'web', 'app', 'creative', 'cpas', 'targets', 'groups', 'status'].forEach(function (x) { var el = $('p-' + x); if (el) el.classList.toggle('hidden', x !== t); });
+    if (t === 'groups') openGroups();
+    if (t === 'summary' && !SUMS.loaded) loadSummary();
     if (t === 'targets') openTargets();
     if (t === 'creative' && (!CRS.res || CRS.stale)) loadCreative();
     if (t === 'cpas' && (!CPS.res || CPS.stale)) loadCpas();
     if (t === 'app' && (!APPS.res || APPS.stale)) loadApp();
     if (t === 'web' && (!WEBS.res || WEBS.stale)) loadWeb();
-    $('filters').classList.toggle('hidden', t === 'status');
-    if (t === 'status' && !statusLoaded) { statusLoaded = true; loadStatus(); }
+    $('filters').classList.toggle('hidden', t === 'status' || t === 'summary');
+    if (t === 'status' && !statusLoaded) { statusLoaded = true; if (B.isAdmin) loadStatus(); if (B.canUpload) upLoadList(); }
   }
   var applyT = null;
   function scheduleApply(ms) { clearTimeout(applyT); applyT = setTimeout(applyFilters, ms == null ? 600 : ms); }
@@ -2309,6 +2743,7 @@
     prefetchQ = [];
     APPS.stale = true; WEBS.stale = true; CRS.stale = true; CPS.stale = true;
     if (S.tab === 'creative') loadCreative();
+    if (S.tab === 'groups') cgLoad();
     if (S.tab === 'cpas') loadCpas();
     if (S.tab === 'app') loadApp();
     if (S.tab === 'web') loadWeb();
@@ -2317,6 +2752,10 @@
 
   function start(b) {
     B = b;
+    if (B.app === false) { // uygulaması olmayan marka: Adjust arayüzü kapalı
+      GROUPS = []; // tek kaynak GA4: "Ekle: + GA4 Web / + Adjust" kırılımlarına gerek yok
+      S.ads.groups.adj = false; S.ads.groups.ga4 = false;
+    }
     // Tek pazarlı marka (Brand.js > SHOW_COUNTRY): ülke seviyesi, filtresi ve kolonu gizlenir
     if (!B.showCountry) {
       LEVEL_ORDER = LEVEL_ORDER.filter(function (l) { return l !== 'country'; });
@@ -2324,6 +2763,8 @@
       PICK_FIELDS.platform = ['platform'];
       if (S.ads.level === 'country') S.ads.level = 'platform';
     }
+    // Kampanya grupları (Kampanya Grupları sekmesi): tanımlıysa "Kampanya grubu" seviyesi Mecra'dan sonra gelir
+    if ((B.campGroups || []).length) { var pi = LEVEL_ORDER.indexOf('platform'); LEVEL_ORDER.splice(pi + 1, 0, 'cgroup'); }
     // Kampanya grubu filtresi (Brand.js > CAMPAIGN_GROUP): yoksa filtre gizlenir
     if (!B.campaignGroup) { FDEFS = FDEFS.filter(function (d) { return d.k !== 'kinds'; }); S.f.kinds = []; }
     else {
@@ -2345,10 +2786,12 @@
     $('fTo').onchange = function () { S.to = this.value; scheduleApply(300); };
     $('fPreset').onchange = function () { if (this.value) { preset(this.value); this.value = ''; applyFilters(); } };
     $('btnApply').onclick = applyFilters; initCmp(); loadTargets();
-    initAds(); initApp(); initWeb(); initCreative(); initCpas(); initTrend(); initStatus(); initFeedback();
+    initAds(); initApp(); initWeb(); initCreative(); initCpas(); initTrend(); initStatus(); initFeedback(); initFsTables(); initSummary();
     applyHiddenTabs();
     $('tabs').onclick = function (e) { var t = e.target.closest('button'); if (t) showTab(t.getAttribute('data-tab')); };
-    showTab('ads');
+    // varsayılan açılış: Haftalık Yönetici Özeti (sekme kullanıcıya açıksa), değilse Rapor
+    var sumBtn = document.querySelector('#tabs button[data-tab="summary"]');
+    showTab(sumBtn && $('p-summary') && (B.tabs || ['summary']).indexOf('summary') >= 0 ? 'summary' : 'ads');
     skeleton();
     drawFilterBar();
     loadAds();

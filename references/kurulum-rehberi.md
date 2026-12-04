@@ -99,7 +99,8 @@ node tools/build-ads.js "<CONFIG_URL>"
    ```
 5. Çıkan deployment linkini kullanıcı **o hesapla** açar, izin verir. Sayfa bulunan property'leri listeler; ✓ olanlar rapora girer.
 6. Köprü saatlik çalışır: kampanya verisi (kampanya adı + kaynak / araç), ad group verisi ve Web sekmesi verisi. Durum'daki "GA4 (köprü)" satırı ilerlemeyi gösterir.
-7. Köprü kodu değişince: `build-ads.js` + `cd ga4-script/project && clasp --user ga4 push --force` (deployment değişmez, tetikleyici yeni kodu kullanır).
+7. Köprü kodu değişince: `node tools/build-ads.js "<CONFIG_URL>"` (URL **/edit ile bitmeli**, yoksa köprü "Invalid argument: url" verir) + `cd ga4-script/project && clasp --user ga4 push --force` + `clasp --user ga4 deploy -i <köprü deployment ID> -d "..."`. Saatlik tetikleyici deployment'ın sürümüne bağlı; sadece push yetmez, aynı deployment ID'yi yeni sürüme taşı.
+8. Köprü ayrıca `ga4_evt` (key event toplamları, özet için) ve `ga4_nc` (yeni müşteri, kampanya / kaynak-araç / kanal kırılımlı) veri setlerini yazar; ilk çalıştırmada geçmişi doldurur.
 
 ## 8. Adjust (varsa)
 
@@ -120,7 +121,16 @@ Hesaplar Brand.js > ACCOUNTS'a (ya da sonra Config > Accounts'a) eklenir; token'
 
 **Microsoft Ads:** `node tools/build-ads.js "<CONFIG_URL>"` → `dist/MicrosoftAds_Script.js`. Kullanıcı ads.microsoft.com > Araçlar > Toplu işlemler > Script'ler > Oluştur'a yapıştırır, yetkilendirir, **Saatlik** yapar. Script veriyi misafir linkine anahtarla gönderir (Brand.js > BING_PUSH_KEY, `deploy.sh --init` üretir).
 
+**Mecra raporu yükleme (Durum):** API'si olmayan mecraların Excel / CSV raporu Durum > "Mecra raporu yükle" kartından eklenir. Kartı adminler + Brand.js > `UPLOAD_EMAILS` (sonra Config > Settings > `UPLOAD_EMAILS`) görür; yetkisi olup admin olmayan kişi Durum'da sadece bu kartı görür. Akış: dosya → başlık satırı ve kolonlar otomatik eşleştirilir (güven: yüksek / orta / düşük / şablon) → kullanıcı düzeltir → önizleme (toplamlar, tarih aralığı, atlanan satırlar, çift sayım uyarısı) → "Evet, doğru" → `ext_upload` veri setine yazılır, mecra Accounts'a `up-<mecra>` ID'siyle eklenir, küp ~1 dk sonra yeniden kurulur. Aynı mecranın aynı tarihleri tekrar yüklenirse eski satırlar değişir; geçmiş ve "Geri al" kartın altında, kayıt Config > Yüklemeler sekmesinde. Onaylanan eşleştirme aynı başlıklı sonraki dosyaya şablon olarak gelir. Google Ads / Meta / GA4 adına yükleme engellenir.
+
 **Manuel Veri:** API'si olmayan mecralar için Config > Manuel Veri sekmesi (tarih, platform, hesap ID, kampanya, harcama, para birimi, gösterim, tıklama, dönüşüm, değer). Her senkronda okunur.
+
+## 9b. Haftalık Yönetici Özeti
+
+- Marka logosu: `/bin/bash tools/logo-b64.sh "<logo URL>"` (macOS sips ile PNG'ye çevirip SummaryLogos.js'e yazar), sonra deploy.
+- Alıcılar ve açma: Haftalık Yönetici Özeti sekmesinin altındaki admin kartı. Tetikleyiciyi senkron kendisi kurar (pazartesi `SUMMARY_HOUR`).
+- Kurulumdan sonra ilk senkronda ilk admin'e bir kez [TEST] PDF'i gider (tasarım kontrolü).
+- Yeni müşteri için GA4'te ilk siparişi işaretleyen key event gerekir (Settings > `SUMMARY_NEWCUST_EVENT`). GA4 köprüdeyse veri köprüden gelir.
 
 ## 10. Marka ekibine erişim
 
@@ -137,4 +147,4 @@ Hesaplar Brand.js > ACCOUNTS'a (ya da sonra Config > Accounts'a) eklenir; token'
 
 ## Kod güncellemesi (ileride)
 
-Yeni sürümü repodan al, markanın klasöründe `Brand.js`, `tools/deploy.json` ve `.clasp.json` hariç dosyaları değiştir. Repodaki Brand.js'te yeni alan varsa (ör. LOGO_URL, CPAS_ACCOUNTS, REPORT_CURRENCY) markanın Brand.js'ine varsayılanıyla ekle. Sonra `/bin/bash tools/deploy.sh vN`. Google Ads / Microsoft Ads / GA4 köprü script'i değiştiyse `build-ads.js` ile yeniden üret ve ilgili yere yükle.
+Yeni sürümü repodan al, markanın klasöründe `Brand.js`, `SummaryLogos.js`, `tools/deploy.json` ve `.clasp.json` hariç dosyaları değiştir. Repodaki Brand.js'te yeni alan varsa (ör. LOGO_URL, CPAS_ACCOUNTS, REPORT_CURRENCY) markanın Brand.js'ine varsayılanıyla ekle. Sonra `/bin/bash tools/deploy.sh vN`. Google Ads / Microsoft Ads / GA4 köprü script'i değiştiyse `build-ads.js` ile yeniden üret ve ilgili yere yükle.

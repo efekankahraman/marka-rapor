@@ -79,7 +79,7 @@ function ga4_sync_(ss, propertyId, from, to) {
  *   sessionManualCampaignId (utm_id = Meta kampanya ID) kampanya eşleştirmesini güçlendirir.
  * Rapor her satırda bunları sırayla dener; reklam verisindeki ad group / ad set adıyla eşleşen ilk değer kullanılır.
  */
-var GA4_AG_DIMS = ['sessionManualCampaignId', 'sessionGoogleAdsAdGroupName', 'sessionManualTerm', 'sessionManualAdContent'];
+var GA4_AG_DIMS = ['sessionManualCampaignId', 'sessionGoogleAdsAdGroupName', 'sessionManualTerm', 'sessionManualAdContent', 'sessionGoogleAdsCreativeId'];
 function ga4_agSync_(ss, from, to) {
   var s = sh_settings_(ss);
   var pid = String(s.GA4_GLOBAL_PROPERTY || '').trim();
@@ -122,7 +122,7 @@ function ga4_agSync_(ss, from, to) {
     if (!got.length || offset >= (res.rowCount || 0)) break;
   }
   var rows = order.map(function (k) { return agg[k]; });
-  var hdr = ['date', 'account_id', 'country', 'campaign', 'campaign_id', 'gads_adgroup', 'utm_term', 'utm_content'];
+  var hdr = ['date', 'account_id', 'country', 'campaign', 'campaign_id', 'gads_adgroup', 'utm_term', 'utm_content', 'gads_ad_id'];
   st_upsert_(ss, 'ga4_ag', hdr.concat(mets), rows, { accounts: [pid], from: from, to: to }, hdr.slice(2));
   return rows.length;
 }
@@ -158,5 +158,54 @@ function ga4_webSync_(ss, from, to) {
   }
   var hdr = ['date', 'account_id', 'channel', 'source_medium', 'device', 'user_type'];
   st_upsert_(ss, 'ga4_web', hdr.concat(GA4_WEB_METS), order.map(function (k) { return agg[k]; }), { accounts: [String(pid)], from: from, to: to }, hdr.slice(2));
+  return order.length;
+}
+
+
+/** Özet için key event sayıları (ga4_evt, yıllık): SUMMARY_NEWCUST_EVENT ve satın alma hunisi olayları. Köprü script'i çeker. */
+function ga4_evtSync_(ss, from, to) {
+  var s = sh_settings_(ss);
+  var pid = String(s.GA4_GLOBAL_PROPERTY || '').trim() || (sh_accounts_(ss, 'GA4').filter(function (a) { return a.active; })[0] || {}).id;
+  if (!pid) return 0;
+  var evs = [String(s.SUMMARY_NEWCUST_EVENT || 'New Customer')].filter(String);
+  var req = { dateRanges: [{ startDate: from, endDate: to }], dimensions: [{ name: 'date' }, { name: 'eventName' }], metrics: [{ name: 'eventCount' }],
+    dimensionFilter: { filter: { fieldName: 'eventName', inListFilter: { values: evs, caseSensitive: true } } }, limit: 100000 };
+  var res = AnalyticsData.Properties.runReport(req, 'properties/' + pid);
+  var rows = (res.rows || []).map(function (r) { return [sh_dateStr_(r.dimensionValues[0].value), String(pid), String(r.dimensionValues[1].value), +r.metricValues[0].value || 0]; });
+  st_upsert_(ss, 'ga4_evt', ['date', 'account_id', 'event', 'count'], rows, { accounts: [String(pid)], from: from, to: to }, ['event']);
+  return rows.length;
+}
+
+
+/**
+ * Yeni müşteri (SUMMARY_NEWCUST_EVENT, varsayılan "New Customer") olay sayısı; kampanya / kaynak-araç / kanal kırılımlı (ga4_nc, yıllık).
+ * Rapor küpü bunu GA4 oturumlarıyla aynı kurallarla kampanyalara, organik kanallara ve "Diğer"e dağıtır.
+ */
+function ga4_ncSync_(ss, from, to) {
+  var s = sh_settings_(ss);
+  var pid = String(s.GA4_GLOBAL_PROPERTY || '').trim() || (sh_accounts_(ss, 'GA4').filter(function (a) { return a.active; })[0] || {}).id;
+  if (!pid) return 0;
+  var ev = String(s.SUMMARY_NEWCUST_EVENT || 'New Customer');
+  var agg = {}, order = [], offset = 0, LIMIT = 50000;
+  while (true) {
+    var res = AnalyticsData.Properties.runReport({
+      dateRanges: [{ startDate: from, endDate: to }],
+      dimensions: ['date', 'sessionCampaignName', 'sessionSourceMedium', 'sessionDefaultChannelGroup'].map(function (n) { return { name: n }; }),
+      metrics: [{ name: 'eventCount' }],
+      dimensionFilter: { filter: { fieldName: 'eventName', stringFilter: { value: ev, matchType: 'EXACT', caseSensitive: true } } },
+      limit: LIMIT, offset: offset
+    }, 'properties/' + pid);
+    var got = res.rows || [];
+    got.forEach(function (r) {
+      var dv = r.dimensionValues.map(function (x) { return String(x.value || ''); });
+      var k = dv.join('|'), a = agg[k];
+      if (!a) { a = agg[k] = [sh_dateStr_(dv[0]), String(pid), dv[1], dv[2], dv[3], 0]; order.push(k); }
+      a[5] += +r.metricValues[0].value || 0;
+    });
+    offset += got.length;
+    if (!got.length || offset >= (res.rowCount || 0)) break;
+  }
+  st_upsert_(ss, 'ga4_nc', ['date', 'account_id', 'campaign', 'source_medium', 'channel', 'new_customers'], order.map(function (k) { return agg[k]; }),
+    { accounts: [String(pid)], from: from, to: to }, ['campaign', 'source_medium', 'channel']);
   return order.length;
 }
