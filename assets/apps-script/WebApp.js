@@ -9,6 +9,8 @@ function doGet(e) {
     var lt = HtmlService.createTemplateFromFile('Login');
     lt.baseUrl = ScriptApp.getService().getUrl() || '';
     lt.badToken = GK_ ? '1' : '';
+    lt.semUrl = mainUrl_();
+    lt.agencyDomain = ACCESS_DOMAIN;
     lt.rid = RID_(e);
     return lt.evaluate().setTitle(APP_NAME).setFaviconUrl('https://semtr.com/favicon.ico').addMetaTag('viewport', 'width=device-width, initial-scale=1');
   }
@@ -32,7 +34,7 @@ function include(name) {
  * Misafir web uygulaması anonim erişimle yayınlanır; misafir oturumu linkteki ?k= anahtarıyla tanınır.
  * İstemci her çağrıda anahtarı ikinci argüman olarak gönderir.
  */
-var GK_ = '', GUEST_ = '';
+var GK_ = '', GUEST_ = '', AGENCY_OTP_ = '';
 var ACCESS_DOMAIN = String(BRAND.AGENCY_DOMAIN || '').toLowerCase();
 /** Üst bardaki marka logosu (Brand.js > LOGO_URL); yoksa rapor adı yazılır. */
 function brandLogo_(sepClass) {
@@ -45,7 +47,7 @@ function access_() {
   var v = viewer_();
   if (v && ACCESS_DOMAIN && v.split('@')[1] === ACCESS_DOMAIN) return true;
   var em = guestSession_(GK_);
-  if (em) { GUEST_ = em; return true; }
+  if (em) { if (agencyEmail_(em)) AGENCY_OTP_ = em; else GUEST_ = em; return true; }
   return false;
 }
 function who_() { return viewer_() || (/@/.test(GUEST_) ? GUEST_ : ''); }
@@ -56,7 +58,20 @@ function api_(fn) {
   catch (e) { return JSON.stringify({ ok: false, error: (e && e.message) || String(e) }); }
 }
 
-function viewer_() { try { return String(Session.getActiveUser().getEmail() || '').toLowerCase(); } catch (e) { return ''; } }
+function viewer_() {
+  var v = '';
+  try { v = String(Session.getActiveUser().getEmail() || '').toLowerCase(); } catch (e) {}
+  if (v && ACCESS_DOMAIN && v.split('@')[1] !== ACCESS_DOMAIN) v = ''; // başka alan adından Google hesabı → ajans sayılmaz
+  return v || AGENCY_OTP_;
+}
+/** Ajans alan adındaki adres mi (ör. @semtr.com)? Bu adreslere giriş kodu her zaman gönderilir. */
+function agencyEmail_(em) { return !!ACCESS_DOMAIN && String(em || '').toLowerCase().split('@')[1] === ACCESS_DOMAIN; }
+/** SEM girişi: ana web uygulaması (ajans Google hesabıyla direkt giriş). Önce hesap seçici açılır. */
+function mainUrl_() {
+  var id = BRAND.MAIN_DEPLOYMENT_ID || '';
+  if (id) return 'https://script.google.com/a/macros/' + ACCESS_DOMAIN + '/s/' + id + '/exec';
+  try { return ScriptApp.getService().getUrl() || ''; } catch (e) { return ''; }
+}
 
 /** Durum sekmesi ve yönetim işlemleri sadece admin hesap(lar)ına açık. */
 function isAdmin_(ss) {
@@ -506,7 +521,7 @@ function guestSession_(token) {
   var raw = PropertiesService.getScriptProperties().getProperty('GSESS_' + token);
   if (!raw) return '';
   var p = raw.split('|'), em = p[0], exp = +p[1] || 0;
-  if (Date.now() > exp || guestAllow_().indexOf(em) < 0) return '';
+  if (Date.now() > exp || !(agencyEmail_(em) || guestAllow_().indexOf(em) >= 0)) return '';
   return em;
 }
 function apiGuestStart(email) {
@@ -516,8 +531,8 @@ function apiGuestStart(email) {
     var c = CacheService.getScriptCache();
     if (c.get('OTPRL_' + email)) throw new Error('Kod az önce gönderildi, lütfen bir dakika sonra tekrar deneyin.');
     c.put('OTPRL_' + email, '1', 60);
-    var inList = guestAllow_().indexOf(email) >= 0;
-    try { sh_log_(cfg_(), 'guest', inList ? 'INFO' : 'WARN', 'Kod istendi: ' + email + (inList ? '' : ' (GUEST_EMAILS listesinde değil, kod gönderilmedi)')); } catch (e0) {}
+    var inList = agencyEmail_(email) || guestAllow_().indexOf(email) >= 0;
+    try { sh_log_(cfg_(), 'guest', inList ? 'INFO' : 'WARN', 'Kod istendi: ' + email + (inList ? '' : ' (ajans adresi değil ve GUEST_EMAILS listesinde değil, kod gönderilmedi)')); } catch (e0) {}
     if (inList) {
       var code = String(Math.floor(100000 + Math.random() * 900000));
       c.put('OTP_' + email, code + '|0', 600);

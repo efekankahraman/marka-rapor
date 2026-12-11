@@ -114,6 +114,9 @@ Sırayla denenir:
 
 ## Erişim
 
-- Ajans alan adındaki hesaplar (AGENCY_DOMAIN) ana linkten direkt girer.
-- Marka ekibi **misafir linkini** açar, e-postasını yazar, 6 haneli kodla girer (30 gün geçerli oturum). Sadece Config > Settings > GUEST_EMAILS'teki adreslere kod gider; liste 5 dk önbellekte.
+- İki link (ana ve misafir) aynı şekilde çalışır; hangisi paylaşılırsa paylaşılsın herkes girebilir.
+- Ajans alan adındaki (AGENCY_DOMAIN) Google hesabıyla ana linki açan direkt girer.
+- Diğer herkes giriş ekranını görür: **"SEM hesabımla gir"** (Google hesap seçici açılır, ajans hesabı seçilince ana link direkt açılır) ya da **e-posta + 6 haneli kod** (30 gün geçerli oturum).
+- Kod sadece ajans adreslerine ve Config > Settings > GUEST_EMAILS'teki adreslere gider; liste 5 dk önbellekte. Ajans adresiyle kodla giren kişi ajans kullanıcısı sayılır (admin ise Durum'u da görür).
+- Ana link Google hesabı ister (ANYONE); Google hesabı olmayan marka çalışanı misafir linki kullanır.
 - Herkes Durum hariç tüm sekmeleri görür. Durum ve yönetim düğmeleri sadece ADMIN_EMAILS + raporu kuran hesap.

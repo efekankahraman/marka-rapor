@@ -20,7 +20,7 @@ Bu skill, bir markanın reklam verisini tek ekranda toplayan **web raporunu** ku
   - API'si olmayan mecralar için Excel / CSV mecra raporu yükleme (kolon eşleştirmesi onaylatılır).
   - Sekme görünürlüğü (herkes / ajans / admin / kapalı).
   - Sheets / CSV aktarımı.
-- **Barındırma ve erişim:** Veriler raporu kuran ajans hesabının Google Drive'ında (Sheets) durur, 10 dakikada bir senkronlanır. Ücretli araç yok. Ajans hesapları ana linkten girer; marka ekibi misafir linkinden e-postasına gelen 6 haneli kodla girer.
+- **Barındırma ve erişim:** Veriler raporu kuran ajans hesabının Google Drive'ında (Sheets) durur, 10 dakikada bir senkronlanır. Ücretli araç yok. İki link de aynı giriş ekranını kullanır: ajans (ör. semtr.com) Google hesabıyla açan direkt girer, diğerleri "SEM hesabımla gir" düğmesini ya da e-postalarına gelen 6 haneli kodu kullanır (kod ajans adreslerine ve GUEST_EMAILS'e gider).
 
 Kod hazır ve çalışır durumda: `assets/`. Markaya özel her şey **tek dosyada**, `assets/apps-script/Brand.js`. Kodun geri kalanına dokunma.
 

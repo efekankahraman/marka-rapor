@@ -100,6 +100,8 @@ var BRAND = {
   CPAS_ACCOUNTS: [],
   // CPAS sekmesinin adı (iş ortağına göre: 'Trendyol CPAS', 'Hepsiburada CPAS'…). CPAS_ACCOUNTS boşsa sekme hiç görünmez
   CPAS_LABEL: 'Trendyol CPAS',
+  // Ana web uygulamasının deployment ID'si (SEM girişi düğmesi buraya gider): boş bırak, deploy.sh --init doldurur
+  MAIN_DEPLOYMENT_ID: '',
   // Misafir web uygulamasının deployment ID'si: boş bırak, deploy.sh --init doldurur
   GUEST_DEPLOYMENT_ID: ''
 };

@@ -45,7 +45,7 @@ cd ..
 ```
 
 - `tools/deploy.json` ve `apps-script/.clasp.json` kuruluma özeldir; silme, paylaşma, repoya koyma.
-- Ana link (`main`): ajans hesapları. Misafir link (`guest`): marka ekibi.
+- Ana link (`main`, erişim ANYONE = Google hesabı olan herkes): ajans hesabıyla açan direkt girer, başka hesapla gelen giriş ekranını görür. Misafir link (`guest`, ANYONE_ANONYMOUS): Google hesabı gerekmez, aynı giriş ekranı. Giriş ekranında "SEM hesabımla gir" (hesap seçici → ana link) + e-posta kodu (ajans adresleri + GUEST_EMAILS). `deploy.sh --init` iki deployment ID'sini de Brand.js'e yazar (`MAIN_DEPLOYMENT_ID`, `GUEST_DEPLOYMENT_ID`).
 - Sonraki her kod değişikliğinde: `/bin/bash tools/deploy.sh vN` (push + deploy birlikte uzun sürerse ikiye böl: önce sadece push'u dene).
 
 ## 4. İlk açılış (kullanıcı yapar)

@@ -4,7 +4,7 @@ Kodu değiştirmeden ya da bir sorunu teşhis etmeden önce oku. Her madde gerç
 
 ## Erişim ve misafir girişi
 
-1. **Tek link, iki deployment.** Apps Script web uygulaması ya alan adına (DOMAIN) ya da herkese açılabiliyor. Ajans hesapları için `main` (DOMAIN), marka ekibi için `guest` (ANYONE_ANONYMOUS + e-posta kodu) deployment'ı aynı koddan yayınlanır. `tools/deploy.sh` ikisini birlikte günceller.
+1. **İki deployment, tek davranış.** Anonim (ANYONE_ANONYMOUS) deployment'ta Google kimin girdiğini koda söylemez; DOMAIN deployment'ta ise ajans dışı biri koda hiç ulaşmadan Google'ın "erişim yok" sayfasına düşer. Önceden ajans çalışanları yanlışlıkla misafir linki alınca kod gelmediği için giremedi. Çözüm: `main` ANYONE (Google hesabı olan herkes; ajans hesabı `Session.getActiveUser()` ile tanınır), `guest` ANYONE_ANONYMOUS; ikisinde de aynı giriş ekranı: "SEM hesabımla gir" (accounts.google.com/AccountChooser → ana link) + e-posta kodu (ajans adresleri + GUEST_EMAILS). `tools/deploy.sh` ikisini birlikte günceller.
 2. **"Maalesef şu anda dosyayı açamıyoruz" / "Sayfa bulunamadı".** Tarayıcıda birden fazla Google hesabı açıkken Google misafir linkini `/macros/u/N/` adresine yönlendiriyor ve sayfa açılmıyor. Çözüm: linki **gizli pencerede** açmak. Marka ekibine linki gönderirken bunu mutlaka yaz.
 3. **Kişiye özel anahtarlı linkler işe yaramadı.** Workspace politikası + çoklu hesap yüzünden açılmıyordu. Ortak misafir linki + e-posta kodu kalıcı çözüm oldu.
 4. **Kod maili gitmiyor.** Neredeyse her zaman adres GUEST_EMAILS listesinde değildir (log'da "listesinde değil, kod gönderilmedi" yazar). Liste 5 dk önbellekte; ekledikten sonra 5 dk bekle ya da bir senkron turunu bekle.
