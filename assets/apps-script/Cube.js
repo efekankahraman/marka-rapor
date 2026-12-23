@@ -44,7 +44,7 @@ function cube_build_(ss) {
   var s = sh_settings_(ss);
   var from = s.START_DATE || '2025-01-01', to = sh_yesterday_();
   var perUsd = fx_loader_(ss);
-  var camps = [], campIdx = {}, byKey = {}, byId = {};
+  var camps = [], campIdx = {}, byKey = {}, byKeyP = {}, byId = {};
   var rows = {}, nRows = 0;
   function camp(platform, acct, cid, cname, cur) {
     var k = platform + '|' + acct + '|' + cid;
@@ -94,6 +94,7 @@ function cube_build_(ss) {
   camps.forEach(function (c, i) {
     var k = r_ckey_(c[3]);
     if (k && !(k in byKey)) byKey[k] = i;
+    if (k) { var kp = byKeyP[k] || (byKeyP[k] = {}); if (!(c[0] in kp)) kp[c[0]] = i; }
     byId[c[2]] = i;
   });
 
@@ -143,7 +144,7 @@ function cube_build_(ss) {
     var pur = ix.ecommercePurchases != null ? +r[ix.ecommercePurchases] || 0 : 0;
     diag.ga4.rows++; diag.ga4.sessions += sess;
     var id = r_cid_(name);
-    var ci = id && byId[id] != null ? byId[id] : r_ckLookup_(byKey, name);
+    var ci = id && byId[id] != null ? byId[id] : r_ckPick_(byKeyP, name, ix.sessionSourceMedium != null ? r[ix.sessionSourceMedium] : '', r_ckLookup_(byKey, name));
     if (ci == null) ci = mapLookup('GA4', name);
     if (ci == null && ix.sessionSourceMedium != null) { var spl = smPlatform(r[ix.sessionSourceMedium]); if (spl) { var uc = unmatchedCamp(spl); if (uc >= 0) { ci = uc; miss('GA4', r[0].slice(0, 7), name + ' [' + r[ix.sessionSourceMedium] + ' → ' + spl + ']', code || '', 0, 0); } } }
     if (ci == null) { miss('GA4', r[0].slice(0, 7), name, code || '', sess, pur); return; }
@@ -226,7 +227,7 @@ function cube_build_(ss) {
       var name = String(r[ix.campaign] || ''), ch = String(r[ix.channel] || ''), sm = String(r[ix.source_medium] || ''), ci = null;
       if (!/^\((organic|direct|referral|not set|none)\)$/i.test(name)) {
         var id = r_cid_(name);
-        ci = id && byId[id] != null ? byId[id] : r_ckLookup_(byKey, name);
+        ci = id && byId[id] != null ? byId[id] : r_ckPick_(byKeyP, name, sm, r_ckLookup_(byKey, name));
         if (ci == null) ci = mapLookup('GA4', name);
         if (ci == null) { var spl = smPlatform(sm); if (spl) { var uc = unmatchedCamp(spl); if (uc >= 0) ci = uc; } }
       }

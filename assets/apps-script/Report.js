@@ -122,6 +122,23 @@ function r_ckey_(name) {
   try { s = decodeURIComponent(s.replace(/\+/g, ' ')); } catch (e) {}
   return s.toLowerCase().replace(/\s*\(\d+\)\s*$/, '').replace(/[^a-z0-9]/g, '');
 }
+/** GA4 kaynak / aracından mecra (aynı kampanya adı birden fazla mecrada varsa doğru mecrayı seçmek için). */
+var R_SM_PLAT = [[/criteo/i, 'Criteo'], [/rtb ?house/i, 'RTB House'], [/yango/i, 'Yango Ads'], [/yandex/i, 'Yandex Direct'], [/tiktok/i, 'TikTok'],
+  [/bing|microsoft|msn/i, 'Microsoft Ads'], [/facebook|instagram|\bfb\b|\big\b|meta|messenger|audience.?network/i, 'Meta'], [/google|youtube|dv360|\bgdn\b|adwords/i, 'Google Ads']];
+function r_smPlat_(sm) {
+  sm = String(sm || '');
+  for (var i = 0; i < R_SM_PLAT.length; i++) if (R_SM_PLAT[i][0].test(sm)) return R_SM_PLAT[i][1];
+  return '';
+}
+/** Aynı kampanya anahtarı birden fazla mecrada varsa (mapP: anahtar → {mecra: değer}) kaynak / araca göre doğru mecrayı döndürür; yoksa def. */
+function r_ckPick_(mapP, name, sm, def) {
+  if (def == null || !mapP || !sm) return def;
+  var k = r_ckey_(name), m = mapP[k];
+  if (!m) { var k2 = k.replace(/20\d\d$/, ''); m = k2 !== k ? mapP[k2] : null; }
+  if (!m || Object.keys(m).length < 2) return def;
+  var pl = r_smPlat_(sm);
+  return pl && m[pl] != null ? m[pl] : def;
+}
 /** Kampanya anahtarı ile arama; bulunamazsa sondaki yıl ekini ("…_All _2026") atıp tekrar dener. */
 function r_ckLookup_(map, name) {
   var k = r_ckey_(name);
@@ -172,7 +189,7 @@ function q_report_(ss, p) {
   var cgf = cg_fn_(cg_rules_(ss));
   var fxMissing = {};
   var agg = q_agg_(groupFields, p.grain, R_SUMS);
-  var byKey = {}, byId = {}, byAg = {}, agNoMatch = {};
+  var byKey = {}, byKeyP = {}, byId = {}, byAg = {}, agNoMatch = {};
   var byAdId = {}, byAd3 = {}, byAd2 = {}, byAd2dup = {}, adNoMatch = {}, byAdAg = {}, byAdAgDup = {}, byAdCamp = {}, byAdCampDup = {};
 
   function adPass(o) {
@@ -202,6 +219,9 @@ function q_report_(ss, p) {
     o.spend_usd = rate ? o.spend / rate : 0;
     if (adPass(o)) agg.add(o); // eşleştirme indeksleri filtreden bağımsız kurulur (GA4 başka reklama yanlış bağlanmasın)
     var ck = r_ckey_(o.campaign_name);
+    var kpm = byKeyP[ck] || (byKeyP[ck] = {});
+    if (!kpm[o.platform]) kpm[o.platform] = { platform: o.platform, country: o.country, tip: o.tip, camp_group: o.camp_group, account_name: o.account_name, account_id: o.account_id,
+      campaign_name: o.campaign_name, campaign_id: o.campaign_id, currency: o.currency };
     if (!byKey[ck]) {
       var dims = { platform: o.platform, country: o.country, tip: o.tip, kgroup: o.kgroup, camp_group: o.camp_group, account_name: o.account_name, account_id: o.account_id,
         campaign_name: o.campaign_name, campaign_id: o.campaign_id, currency: o.currency };
@@ -386,7 +406,7 @@ function q_report_(ss, p) {
       var sess = ix.sessions != null ? +r[ix.sessions] || 0 : 0;
       var pur = ix.ecommercePurchases != null ? +r[ix.ecommercePurchases] || 0 : 0;
       var gid = r_cid_(name);
-      var dims = (gid && byId[gid]) || r_ckLookup_(byKey, name);
+      var dims = (gid && byId[gid]) || r_ckPick_(byKeyP, name, ix.sessionSourceMedium != null ? r[ix.sessionSourceMedium] : '', r_ckLookup_(byKey, name));
       if (!dims) { miss('GA4', name, gcode, sess, pur); return; }
       var cur = pa && pa.currency ? pa.currency : 'USD';
       var rate = perUsd(r[0], cur);
