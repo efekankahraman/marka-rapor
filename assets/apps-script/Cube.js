@@ -393,9 +393,10 @@ function q_reportCube_(ss, p, cube) {
 
 /* ---------------- sorgu önbelleği (CacheService, parçalı) ---------------- */
 
+var QCACHE_CODE_VER = '43b'; // kod değişince eski sorgu önbelleği kullanılmasın diye artır
 function qcache_key_(p) {
   var v = PropertiesService.getScriptProperties().getProperty('CUBE_BUILT_AT') || '';
-  var d = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(p) + '|' + v + '|' + cg_ver_());
+  var d = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(p) + '|' + v + '|' + cg_ver_() + '|' + QCACHE_CODE_VER);
   return 'q' + Utilities.base64EncodeWebSafe(d).replace(/=+$/, '');
 }
 

@@ -9,7 +9,7 @@ Bu skill, bir markanın reklam verisini tek ekranda toplayan **web raporunu** ku
 - **Veri kaynakları:** Google Ads (MCC script'i), Meta (Marketing API), GA4 (web), Adjust (app), TikTok, Microsoft Ads (script), Yandex Direct, RTB House, Criteo, Yango Ads ve API'si olmayanlar için Manuel Veri sayfası. GA4 ve Adjust kampanya / ad group adıyla, olmazsa kaynak / araçla reklam verisine bağlanır.
 - **Sekmeler:** Haftalık Yönetici Özeti (açılış sekmesi; her pazartesi PDF maili), Rapor (reklam performansı), Web (GA4), App (Adjust), Kreatif (tüm mecraların kreatifleri ve metinleri, satışlar GA4'ten), CPAS (isteğe bağlı), Hedefler, Kampanya Grupları, Durum (admin).
 - **Özellikler:**
-  - Seviye kırılımı (toplam → ülke → platform → hesap → kampanya → ad group → ad).
+  - Seviye kırılımı (ülke → mecra → kampanya grubu → hesap → kampanya → ad group → ad; tablo "Toplam" seviyesi olmadan mecradan başlar, toplam KPI kartlarında).
   - Önceki dönemle / geçen yılla karşılaştırma.
   - Kayıtlı raporlar (özel / herkese açık / kişiyle paylaşılan).
   - Düzenlenebilir KPI kartları ve formülle yeni metrik.
