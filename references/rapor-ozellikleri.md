@@ -34,7 +34,8 @@ Config > Manuel Veri ────────┘                                
 
 ### Kampanya Grupları
 - "Adında x geçen kampanyalar y grubunda" kuralları: Sıra · Grup · İçerir · Hariç · Mecra (Türkçe karakter ve büyük/küçük harf duyarsız). Config > "Kampanya Grupları" sayfasında durur, sekmede canlı önizlemeyle düzenlenir.
-- En az bir grup varsa Rapor'da "Kampanya grubu" seviyesi (Mecra'dan sonra) ve kolonu çıkar; filtre ve drill'de kullanılır. Hiçbir kurala uymayanlar "Diğer". Brand.js > CAMPAIGN_GROUP'taki tek kelimelik ikili ayrımdan (E-com / Kurumsal) bağımsızdır; ikisi birlikte de kullanılabilir.
+- Aynı grup adı farklı mecralara ayrı kurallarla verildiyse grup adına mecra eklenir ("Reach · Meta", "Reach · TikTok"); mecra boş ya da tek mecralı gruplar olduğu gibi kalır. Sekmedeki önizlemede birden fazla mecrası olan grupların altında mecra bazında harcama / satış / ROAS satırları görünür.
+- En az bir grup varsa Rapor'da "Kampanya grubu" seviyesi (Mecra'dan sonra, grup × mecra kırılımıyla) ve kolonu çıkar; filtre ve drill'de kullanılır. Hiçbir kurala uymayanlar "Diğer". Brand.js > CAMPAIGN_GROUP'taki tek kelimelik ikili ayrımdan (E-com / Kurumsal) bağımsızdır; ikisi birlikte de kullanılabilir.
 
 ### Rapor (reklam performansı)
 - **Seviye:** Toplam › Ülke › Platform › Hesap › Kampanya › Ad group › Ad. İsimlere tıklayınca bir alt seviyeye inilir; üstteki etiketlerden geri çıkılır. Zaman: dönemsiz / günlük / haftalık / aylık.

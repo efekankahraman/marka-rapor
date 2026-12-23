@@ -16,7 +16,7 @@ var R_LEVELS = {
   country: ['country'],
   platform: ['country', 'platform'],
   account: ['country', 'platform', 'account_name', 'account_id'],
-  cgroup: ['camp_group'],
+  cgroup: ['camp_group', 'platform'],
   campaign: ['country', 'platform', 'account_name', 'account_id', 'campaign_name', 'campaign_id'],
   adgroup: ['country', 'platform', 'account_name', 'account_id', 'campaign_name', 'campaign_id', 'adgroup_name', 'adgroup_id'],
   ad: ['country', 'platform', 'account_name', 'account_id', 'campaign_name', 'campaign_id', 'adgroup_name', 'adgroup_id', 'ad_name', 'ad_id', 'ad_type']

@@ -1249,7 +1249,7 @@
     if (c) c.onclick = function (e) { e.preventDefault(); S.ads.sel = {}; S.ads.lastSel = null; drawAds(); };
   }
   // Seçili satır filtresi: seviyeye göre satırı tanımlayan alanlar
-  var PICK_FIELDS = { country: ['country'], platform: ['country', 'platform'], cgroup: ['camp_group'], account: ['platform', 'account_id'],
+  var PICK_FIELDS = { country: ['country'], platform: ['country', 'platform'], cgroup: ['camp_group', 'platform'], account: ['platform', 'account_id'],
     campaign: ['platform', 'campaign_id'], adgroup: ['adgroup_id'], ad: ['ad_id'] };
   var PICK_NAMES = { country: 'ülke', platform: 'platform', cgroup: 'grup', account: 'hesap', campaign: 'kampanya', adgroup: 'ad group', ad: 'ad' };
   function pickSelected() {
@@ -2162,6 +2162,7 @@
         var none = g.name === 'Grupsuz', op = CGS.open[g.name];
         return '<tr class="cgg' + (none ? ' none' : '') + '"><td><b>' + esc(g.name) + '</b>' + (none ? ' <span class="muted small">hiçbir kurala uymayan</span>' : '') + '</td><td>' + NF0.format(g.n) + '</td><td>' + fmt(g.spend, 'usd') + '</td><td>' + fmt(g.revenue, 'usd') + '</td><td>' + fmt(g.purchases, 'int') + '</td><td>' + fmt(g.roas, 'x') + '</td>' +
           '<td><a href="#" data-g="' + i + '">' + (op ? 'kampanyaları gizle' : 'kampanyaları gör') + '</a></td></tr>' +
+          ((g.plats || []).length > 1 ? g.plats.map(function (q) { return '<tr class="cgp"><td class="muted">↳ ' + esc(q.platform) + '</td><td></td><td>' + fmt(q.spend, 'usd') + '</td><td>' + fmt(q.revenue, 'usd') + '</td><td>' + fmt(q.purchases, 'int') + '</td><td>' + fmt(q.roas, 'x') + '</td><td></td></tr>'; }).join('') : '') +
           (op ? g.camps.map(function (c) { return '<tr class="cgc"><td colspan="2">' + esc(c.name) + ' <span class="muted small">' + esc(c.platform) + '</span></td><td>' + fmt(c.spend, 'usd') + '</td><td>' + fmt(c.revenue, 'usd') + '</td><td colspan="3"></td></tr>'; }).join('') : '');
       }).join('') + '</table>' : '<p class="muted">Bu tarih aralığında harcaması olan kampanya yok.</p>';
     $('cgOut').onclick = function (e) {

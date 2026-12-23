@@ -43,13 +43,20 @@ function cg_rules_(ss) {
         .forEach(function (r) { r.inc = cg_terms_(r.incRaw); r.exc = cg_terms_(r.excRaw); if (r.inc.length) out.push(r); });
     }
   } catch (e) {}
-  CG_MEMO_ = out;
-  return out;
+  CG_MEMO_ = cg_label_(out);
+  return CG_MEMO_;
+}
+/** Aynı grup adı farklı mecralara ayrı kurallarla verildiyse mecra adı eklenir ("Reach · Meta", "Reach · TikTok"): gruplar mecraya göre ayrılır. */
+function cg_label_(rules) {
+  var pl = {};
+  rules.forEach(function (r) { (pl[r.group] = pl[r.group] || {})[r.platform || '*'] = 1; });
+  rules.forEach(function (r) { r.label = r.platform && Object.keys(pl[r.group]).length > 1 ? r.group + ' · ' + r.platform : r.group; });
+  return rules;
 }
 function cg_on_(ss) { return cg_rules_(ss).length > 0; }
 function cg_names_(ss) {
   var seen = {}, out = [];
-  cg_rules_(ss).forEach(function (r) { if (!seen[r.group]) { seen[r.group] = 1; out.push(r.group); } });
+  cg_rules_(ss).forEach(function (r) { var g = r.label || r.group; if (!seen[g]) { seen[g] = 1; out.push(g); } });
   return out;
 }
 
@@ -66,7 +73,7 @@ function cg_fn_(rules) {
       if (r.platform && r.platform !== platform) continue;
       if (!r.inc.some(function (t) { return n.indexOf(t) >= 0; })) continue;
       if (r.exc.some(function (t) { return n.indexOf(t) >= 0; })) continue;
-      g = r.group; break;
+      g = r.label || r.group; break;
     }
     return (memo[k] = g);
   };
@@ -105,11 +112,11 @@ function apiSaveCampGroups(json, gk) { GK_ = gk || '';
 }
 
 function cg_parse_(list) {
-  return (list || []).map(function (r) {
+  return cg_label_((list || []).map(function (r) {
     var x = { group: String(r.group || '').trim(), incRaw: String(r.inc || '').trim(), excRaw: String(r.exc || '').trim(), platform: String(r.platform || '').trim() };
     x.inc = cg_terms_(x.incRaw); x.exc = cg_terms_(x.excRaw);
     return x;
-  }).filter(function (r) { return r.group && r.inc.length; });
+  }).filter(function (r) { return r.group && r.inc.length; }));
 }
 
 /** Grup bazında harcama / satış tutarı / ROAS ve gruba düşen kampanyalar (küp üzerinden). */
@@ -133,16 +140,20 @@ function cg_preview_(ss, rules, from, to) {
     var a = acc[c[0] + '|' + c[1]];
     if (a && !a.active) return;
     var g = fn(c[0], c[3]);
-    var x = G[g] || (G[g] = { name: g, spend: 0, revenue: 0, purchases: 0, camps: [] });
+    var x = G[g] || (G[g] = { name: g, spend: 0, revenue: 0, purchases: 0, camps: [], plats: {} });
     x.spend += m.spend; x.revenue += m.rev; x.purchases += m.pur;
+    var xp = x.plats[c[0]] || (x.plats[c[0]] = { platform: c[0], spend: 0, revenue: 0, purchases: 0 });
+    xp.spend += m.spend; xp.revenue += m.rev; xp.purchases += m.pur;
     x.camps.push({ platform: c[0], name: c[3], spend: m.spend, revenue: m.rev });
   });
-  var order = rules.map(function (r) { return r.group; }).concat([CG_NONE]);
+  var order = rules.map(function (r) { return r.label || r.group; }).concat([CG_NONE]);
   var groups = Object.keys(G).map(function (k) {
     var x = G[k];
     x.camps.sort(function (a, b) { return b.spend - a.spend; });
     x.roas = x.spend ? x.revenue / x.spend : null;
     x.n = x.camps.length;
+    x.plats = Object.keys(x.plats).map(function (k) { var q = x.plats[k]; q.roas = q.spend ? q.revenue / q.spend : null; return q; })
+      .sort(function (a, b) { return b.spend - a.spend; });
     x.camps = x.camps.slice(0, 200);
     return x;
   }).sort(function (a, b) { return order.indexOf(a.name) - order.indexOf(b.name); });

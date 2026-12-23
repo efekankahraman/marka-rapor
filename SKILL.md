@@ -15,7 +15,8 @@ Bu skill, bir markanın reklam verisini tek ekranda toplayan **web raporunu** ku
   - Düzenlenebilir KPI kartları ve formülle yeni metrik.
   - Aylık hedefler ve ilerleme kartları.
   - Yeni müşteri ve yeni müşteri maliyeti (GA4 key event'i, kampanyaya bağlanır).
-  - Kampanya grupları ("adında x geçen kampanyalar y grubunda" kuralları, ayrı sekmede yönetilir).
+  - Kampanya grupları ("adında x geçen kampanyalar y grubunda" kuralları, ayrı sekmede yönetilir). Aynı grup adı farklı mecralara ayrı satırla verilirse mecraya göre ayrılır (Reach · Meta / Reach · TikTok); Rapor'daki "Kampanya grubu" seviyesi ve sekmedeki önizleme mecra kırılımıyla gelir.
+  - GA4 eşleştirmesi: aynı kampanya adı birden fazla mecradaysa GA4 kaynak / aracına göre doğru mecraya yazılır.
   - Filtreler: kampanya, ad set / ad group ve ad adı içerir / içermez.
   - API'si olmayan mecralar için Excel / CSV mecra raporu yükleme (kolon eşleştirmesi onaylatılır).
   - Sekme görünürlüğü (herkes / ajans / admin / kapalı).
